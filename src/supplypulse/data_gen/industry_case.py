@@ -99,6 +99,11 @@ def score_history(conn, first=FIRST, last=DAY):
     stock = build_stockpoint_features(inputs, dates, suppliers, plan)
     suppliers = suppliers[suppliers.as_of_date.between(pd.Timestamp(first), pd.Timestamp(last))].copy()
     stock = stock[stock.as_of_date.between(pd.Timestamp(first), pd.Timestamp(last))].copy()
+    return score_single_source(conn, stock, suppliers, plan)
+
+
+def score_single_source(conn, stock, suppliers, plan):
+    """Score one warehouse and one dedicated supplier per component."""
     _write(conn, "features.stockpoint_daily", stock)
     _write(conn, "features.supplier_daily", suppliers)
     model = Models()
@@ -108,14 +113,16 @@ def score_history(conn, first=FIRST, last=DAY):
     stock["level"] = scoring.level_of(stock.score)
     stock["tti_days"] = stock.cover_after_inbound
     suppliers["anomaly_score"] = model.anomaly(suppliers)
-    stock["anomaly_score"] = stock.as_of_date.map(suppliers.set_index("as_of_date").anomaly_score)
+    keys = pd.MultiIndex.from_frame(stock[["as_of_date", "primary_supplier_id"]])
+    stock["anomaly_score"] = suppliers.set_index(["as_of_date", "supplier_id"]).anomaly_score.reindex(keys).to_numpy()
     stock["model_version"] = model.provenance["stockpoint"]["model_version"]
     _write(conn, "serving.risk_scores_stockpoint", stock[["as_of_date", "component_id", "warehouse_id", "primary_supplier_id",
            "score", "level", "rule_score", "cover_days", "tti_days", "p_stockout_14d", "anomaly_score", "model_version"]])
     _write(conn, "serving.risk_scores_component", stock.rename(columns={"p_stockout_14d": "ml_disruption_prob"})[
            ["as_of_date", "component_id", "score", "level", "tti_days", "ml_disruption_prob", "model_version"]])
-    exposure = (100 * scoring.clip01((1.3-stock.inv_vs_safety)/1.3)).set_axis(stock.as_of_date)
-    subs = scoring.supplier_subscores(suppliers, suppliers.as_of_date.map(exposure))
+    exposure = (100 * scoring.clip01((1.3-stock.inv_vs_safety)/1.3) * stock.criticality / 3).set_axis(keys)
+    supplier_keys = pd.MultiIndex.from_frame(suppliers[["as_of_date", "supplier_id"]])
+    subs = scoring.supplier_subscores(suppliers, pd.Series(exposure.reindex(supplier_keys).to_numpy(), index=suppliers.index))
     suppliers["rule_score"] = scoring.supplier_rule_score(subs)
     suppliers["ml_disruption_prob"] = model.p_sup(suppliers)
     suppliers["score"] = scoring.supplier_score(suppliers.ml_disruption_prob, suppliers.rule_score)

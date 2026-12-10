@@ -296,7 +296,12 @@ def generate(params: AlertParams | None = None) -> dict:
                "alerts_created": dict(component=len(comp_alerts), supplier=len(sup_alerts), supplier_raw=len(raw_sup_alerts))}
     save_validation("alert_quality", quality)
 
-    # ---- evidence and prescriptive optimization ----
+    quality.update(issue_detected_alerts(eng, comp_alerts, sup_alerts, sup))
+    return quality
+
+
+def issue_detected_alerts(eng, comp_alerts, sup_alerts, sup, *, connection=None):
+    """Build evidence and persist detected alerts, optionally in a caller's transaction."""
     from supplypulse.models.score import Models
 
     eb = EvidenceBuilder(eng, Models())
@@ -378,10 +383,8 @@ def generate(params: AlertParams | None = None) -> dict:
                                 raw_shap=it.get("raw_shap"), explanation_scale=it.get("explanation_scale")))
     ev = pd.DataFrame(ev_rows)
 
-    persist_alert_batch(rows, ev)
-    quality["open_alerts_now"] = sum(row["status"] == "open" for row in rows)
-    quality["evidence_rows"] = int(len(ev))
-    return quality
+    persist_alert_batch(rows, ev, connection=connection)
+    return {"open_alerts_now": sum(row["status"] == "open" for row in rows), "evidence_rows": len(ev)}
 
 
 

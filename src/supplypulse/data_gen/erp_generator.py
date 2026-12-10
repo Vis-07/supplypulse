@@ -412,20 +412,28 @@ def generate(cfg: GenConfig | None = None) -> dict[str, pd.DataFrame]:
     rng = np.random.default_rng(cfg.seed)
     n_days = cfg.n_days
     dates = pd.date_range(cfg.start_date, periods=n_days, freq="D")
-    dow = dates.dayofweek.to_numpy()
 
     suppliers, comps, sc, wh, carriers = build_master_data(rng, cfg)
     event_tuples = build_events(rng, cfg, suppliers, sc, comps)
     events = [e for e, _, _ in event_tuples]
     ext = load_external_context(cfg, suppliers, dates)
 
+    orders_df, ships_df, inventory, demand_daily = simulate_operations(
+        rng, dates, suppliers, comps, sc, wh, carriers, events, ext)
+    return _assemble(cfg, suppliers, comps, sc, wh, carriers, dates, event_tuples,
+                     orders_df, ships_df, inventory, demand_daily)
+
+
+def simulate_operations(rng, dates, suppliers, comps, sc, wh, carriers, events, ext, *, assignments=None):
+    """Simulate purchasing, receipts and stock from a supplied sourcing plan."""
+    n_days = len(dates)
+    dow = dates.dayofweek.to_numpy()
     sup_info = {
         r.supplier_id: dict(id=r.supplier_id, region=r.region, country=r.country_iso3,
                             iso=r.country_iso3, arch=r.archetype)
         for r in suppliers.itertuples()
     }
     wh_info = {r.warehouse_id: r for r in wh.itertuples()}
-    {r.component_id: r for r in comps.itertuples()}
     sc_by_comp = {cid: g.reset_index(drop=True) for cid, g in sc.groupby("component_id")}
     carriers_by_mode = {m: g.carrier_id.tolist() for m, g in carriers.groupby("mode")}
     pair_mode: dict[tuple[str, str], str] = {}
@@ -456,8 +464,12 @@ def generate(cfg: GenConfig | None = None) -> dict[str, pd.DataFrame]:
     t = np.arange(n_days)
 
     for comp in comps.itertuples():
-        n_wh = int(rng.integers(1, min(3, len(wh_ids)) + 1))
-        for wid in [str(x) for x in rng.choice(wh_ids, size=n_wh, replace=False)]:
+        if assignments is None:
+            n_wh = int(rng.integers(1, min(3, len(wh_ids)) + 1))
+            destinations = [str(x) for x in rng.choice(wh_ids, size=n_wh, replace=False)]
+        else:
+            destinations = assignments[comp.component_id]
+        for wid in destinations:
             sc_c = sc_by_comp[comp.component_id]
             sc_c.iloc[0]
             # planners size stock for the longest contractual lead time among the sources
@@ -591,6 +603,12 @@ def generate(cfg: GenConfig | None = None) -> dict[str, pd.DataFrame]:
     orders_df["qty_received"] = orders_df["qty_received"].astype("Int64")
     ships_df["qty_received"] = ships_df["qty_received"].astype("Int64")
 
+    return orders_df, ships_df, pd.concat(inv_parts, ignore_index=True), pd.concat(dem_parts, ignore_index=True)
+
+
+def _assemble(cfg, suppliers, comps, sc, wh, carriers, dates, event_tuples,
+              orders_df, ships_df, inventory, demand_daily):
+    last_day = len(dates) - 1
     gt_rows = []
     for i, (e, sev, false_alarm) in enumerate(event_tuples, start=1):
         etype = {"weather_event": "region", "port_strike": "country",
@@ -621,8 +639,8 @@ def generate(cfg: GenConfig | None = None) -> dict[str, pd.DataFrame]:
         "supplier_components": sc,
         "fact_orders": orders_df,
         "fact_shipments": ships_df,
-        "fact_inventory_daily": pd.concat(inv_parts, ignore_index=True),
-        "fact_demand_daily": pd.concat(dem_parts, ignore_index=True),
+        "fact_inventory_daily": inventory,
+        "fact_demand_daily": demand_daily,
         "ground_truth_disruptions": pd.DataFrame(gt_rows),
     }
     for name, df in tables.items():

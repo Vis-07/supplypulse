@@ -82,6 +82,18 @@ Open **[SupplyPulse on localhost](http://localhost:8050/login)** on the computer
 
 On a fresh installation, **Overview** with **All warehouses** selected should show **6 actionable alerts** and **8 stockpoints at risk**. A stockpoint means one part at one warehouse. If you see these counts, you are ready to explore.
 
+### Optional expanded dataset for all 61 suppliers
+
+The [expanded synthetic data archive](data/sample/portfolio61_2026-10-31.zip) contains the additional parts, sourcing agreements, orders, shipments, inventory and demand. The included `supplier_scores.csv` lists all 61 suppliers and their risk scores on 31 October 2026. The command below loads the operational records and calculates the scores using the packaged models.
+
+After both restores, run the following command in your local sample installation. If you built the image before this script was added, rebuild the API image first with `docker compose -p supplypulse_jury --profile app build api`.
+
+```sh
+docker compose -p supplypulse_jury --profile app run --rm --no-deps api python scripts/expand_synthetic_portfolio.py
+```
+
+Click **Apply and refresh** on Overview. The expanded snapshot has **61 scored suppliers, 59 parts, 64 stockpoints and 9 warehouses**. The counts above describe the smaller starting dataset. Each of the 53 previously unlinked suppliers supplies one new part. The simulator generates 240 days of demand and inventory, and the last 92 days receive risk scores. The new parts use 30-day seasonal forecasts. The snapshot date stays fixed. Rerunning the command verifies the expansion without duplicating records.
+
 ## Try the valve case
 
 1. On **Overview**, find **Pressure control valve** and click **Investigate**.
@@ -108,7 +120,7 @@ The backup order reduces the expected shortage by **100 valves**. It arrives on 
 
 **Why are there more risks than alerts?** The 0–100 component score combines stock levels, days of cover, overdue orders, supplier performance and a model estimate. A score of 74.8 indicates high risk. It does not mean a 74.8% chance of running out. The default component alert requires a score of at least 65 and two or more warning signals on each of two consecutive days. A high score can appear before an alert opens.
 
-**Which suppliers need review?** The sample has eight suppliers linked to warehouse inventory or purchase orders. Two have high risk. All warehouses counts each supplier once, even when they serve several warehouses. The other 53 directory entries have no links in this snapshot. If a linked supplier lacks a score, the card shows how many still need assessment.
+**Which suppliers need review?** The starting sample has eight linked suppliers, two at high risk. The optional expansion adds operating records for the remaining 53. **All warehouses** counts each supplier once, even when they serve several warehouses. If a linked supplier lacks a score, the card shows how many still need assessment.
 
 **What do the rupee amounts mean?** Overview exposure estimates the value of 14 days of demand at high-risk stockpoints. Scenario Lab estimates the value of units expected to be short over 30 days. Both are planning estimates. Actual losses and savings depend on what happens and what the response costs.
 

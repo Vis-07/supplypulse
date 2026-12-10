@@ -40,6 +40,14 @@ def priority_queue(snapshot, current, warehouse):
         level = str(alert.get("new_level") or "unknown").lower()
         amount = alert.get("expected_loss")
         score = alert.get("score")
+        cover = planning.fmt(alert.get("tti_days"), " days", 1) if component else "No stock-cover estimate"
+        if alert.get("entity_type") == "supplier":
+            point = alert.get("supplier_stock_cover")
+            if point:
+                cover = [planning.fmt(point["days"], " days", 1),
+                         html.Small(f"Lowest measured · {point['component_id']} · {point['warehouse_id']}")]
+            else:
+                cover = "No measurable linked stock on alert date"
         rows.append(html.Tr([
             html.Th([html.Strong(alert.get("entity_name") or entity),
                      html.Small(f"{entity} · {alert.get('warehouse_id') or 'Portfolio'}")], scope="row"),
@@ -49,7 +57,7 @@ def priority_queue(snapshot, current, warehouse):
                     className="ov-score"),
             html.Td([html.Strong(inr_short(amount) if amount is not None else "Unavailable"),
                      html.Small("Stockout loss" if component else "Supplier exposure")]),
-            html.Td(planning.fmt(alert.get("tti_days"), " days", 1) if component else "—"),
+            html.Td(cover, title=f"Stock on hand divided by daily usage on {alert.get('as_of_date') or 'the alert date'}"),
             html.Td(dcc.Link("Investigate", href=f"/app/alerts?alert_id={alert['alert_id']}", className="ov-link")),
         ]))
     inbox = planning.url("/app/alerts", status="open", warehouse_id=warehouse)
@@ -78,7 +86,7 @@ def queue_snapshot(response, warehouse, owner, session_data):
     if response.get("_error") or not isinstance(response.get("alerts"), list):
         return snapshots.get(key), False
     fields = ("alert_id", "entity_id", "entity_type", "entity_name", "warehouse_id", "new_level", "score",
-              "expected_loss", "confirmed_signals", "tti_days", "recommended_action")
+              "expected_loss", "confirmed_signals", "tti_days", "recommended_action", "supplier_stock_cover", "as_of_date")
     snapshot = {
         "as_of_date": response.get("age_reference"),
         "loaded_at": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC"),

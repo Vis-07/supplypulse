@@ -154,6 +154,27 @@ def test_warehouse_totals_match_filtered_alerts_and_inventory(db_ready):
     assert client.get("/v1/overview?warehouse_id=missing-location").status_code == 404
 
 
+def test_supplier_alert_cover_uses_issue_day_inventory(db_ready):
+    client = TestClient(main.app)
+    response = client.get("/v1/alerts", params={"entity_type": "supplier", "limit": 1000})
+    assert response.status_code == 200
+    with get_engine().connect() as conn:
+        for alert in response.json()["alerts"]:
+            rows = conn.execute(text("""
+                SELECT component_id,warehouse_id,on_hand,avg_daily_usage FROM dwh.fact_inventory_daily
+                JOIN dwh.supplier_components USING(component_id)
+                WHERE date=:day AND supplier_id=:sid AND on_hand IS NOT NULL AND avg_daily_usage>0
+            """), {"day": alert["as_of_date"][:10], "sid": alert["entity_id"]})
+            expected = min(((r.on_hand / r.avg_daily_usage, r.component_id, r.warehouse_id) for r in rows),
+                           default=None)
+            cover = alert["supplier_stock_cover"]
+            if expected is None:
+                assert cover is None
+            else:
+                assert (cover["component_id"], cover["warehouse_id"]) == expected[1:]
+                assert cover["days"] == pytest.approx(expected[0])
+
+
 def test_frozen_scope_reflects_added_inventory_and_public_feed(db_ready):
     from hashlib import sha256
     from pathlib import Path

@@ -58,9 +58,17 @@ def test_every_open_alert_has_evidence_and_an_action(client):
 
 
 def test_human_in_the_loop_requires_confirmation(client):
-    aid = client.get("/v1/alerts?status=open&limit=1").json()["alerts"][0]["alert_id"]
+    alerts = client.get("/v1/alerts?status=open&limit=1000").json()["alerts"]
+    body = {"user": "tester", "confirm": True, "decision": "approve"}
+    def has_recommendation(alert):
+        return any(o.get("is_recommended") and o.get("estimated_cost") is not None
+                   and o.get("feasibility") != "unavailable" for o in alert["prescriptive_action_options"] or [])
+    unpriced = next((a for a in alerts if not has_recommendation(a)), None)
+    if unpriced:
+        assert client.post(f"/v1/alerts/{unpriced['alert_id']}/approve-action", json=body).status_code == 422
+    aid = next(a["alert_id"] for a in alerts if has_recommendation(a))
     assert client.post(f"/v1/alerts/{aid}/acknowledge", json={"user": "tester", "confirm": False}).status_code == 400
-    assert client.post(f"/v1/alerts/{aid}/approve-action", json={"user": "tester", "confirm": True, "decision": "approve"}).json()["executed_by_system"] is False
+    assert client.post(f"/v1/alerts/{aid}/approve-action", json=body).json()["executed_by_system"] is False
 
 
 def test_simulate_input_validation(client):

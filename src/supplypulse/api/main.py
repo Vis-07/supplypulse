@@ -1485,6 +1485,15 @@ def alerts(
                      recommended_action, backup_supplier_id, warehouse_id, driver_supplier_id, confirmed_signals,
                      expected_loss, prescriptive_action_options, assigned_owner, resolved_at, snoozed_until,
                      planning_context, is_shadow, review_outcome, as_of_date,
+                     CASE WHEN entity_type='supplier' THEN (
+                         SELECT json_build_object('days', i.on_hand::float / i.avg_daily_usage,
+                             'component_id', i.component_id, 'warehouse_id', i.warehouse_id)
+                         FROM dwh.fact_inventory_daily i
+                         JOIN dwh.supplier_components sc USING (component_id)
+                         WHERE sc.supplier_id=a.entity_id AND i.date=a.as_of_date
+                           AND i.on_hand IS NOT NULL AND i.avg_daily_usage>0
+                         ORDER BY i.on_hand::float / i.avg_daily_usage, i.component_id, i.warehouse_id LIMIT 1
+                     ) END AS supplier_stock_cover,
                      CASE WHEN entity_type='component' THEN (SELECT c.component_name FROM dwh.dim_component c WHERE c.component_id=a.entity_id)
                           WHEN entity_type='supplier' THEN (SELECT s.supplier_name FROM dwh.dim_supplier s WHERE s.supplier_id=a.entity_id)
                      END AS entity_name
