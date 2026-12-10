@@ -1,0 +1,246 @@
+{
+  "generated_at": "2026-11-11 11:11 UTC",
+  "git_commit": null,
+  "tests_count": 166,
+  "stockpoint_model": {
+    "n_test": 39609,
+    "test_prevalence": 0.111,
+    "xgboost_calibrated_roc_auc": 0.953,
+    "xgboost_calibrated_pr_auc": 0.705,
+    "xgboost_calibrated_brier": 0.0523,
+    "xgboost_calibrated_ece": 0.0036,
+    "cluster_bootstrap_ci": {
+      "pr_auc": {
+        "mean": 0.7023,
+        "ci_lower": 0.6627,
+        "ci_upper": 0.7378
+      },
+      "roc_auc": {
+        "mean": 0.9534,
+        "ci_lower": 0.946,
+        "ci_upper": 0.9598
+      }
+    },
+    "early_warning_cluster_bootstrap_ci": {
+      "pr_auc": {
+        "mean": 0.3504,
+        "ci_lower": 0.2939,
+        "ci_upper": 0.4014
+      },
+      "roc_auc": {
+        "mean": 0.9427,
+        "ci_lower": 0.9322,
+        "ci_upper": 0.9499
+      }
+    },
+    "ablation_multi_seed": {
+      "seeds": [
+        42,
+        101,
+        202,
+        303,
+        404
+      ],
+      "stages": {
+        "1. inventory signals only": {
+          "ew_pr_std": 0.0046,
+          "all_pr_std": 0.0022,
+          "ew_pr_mean": 0.3552,
+          "ew_roc_std": 0.0009,
+          "all_pr_mean": 0.7041,
+          "all_roc_std": 0.0004,
+          "ew_roc_mean": 0.9448,
+          "all_roc_mean": 0.9534
+        },
+        "2. + supplier behaviour (no external data)": {
+          "ew_pr_std": 0.003,
+          "all_pr_std": 0.001,
+          "ew_pr_mean": 0.3695,
+          "ew_roc_std": 0.0005,
+          "all_pr_mean": 0.7157,
+          "all_roc_std": 0.0002,
+          "ew_roc_mean": 0.9436,
+          "all_roc_mean": 0.9541
+        },
+        "3. + external data (weather, ports, news, country)": {
+          "ew_pr_std": 0.0065,
+          "all_pr_std": 0.0022,
+          "ew_pr_mean": 0.3718,
+          "ew_roc_std": 0.001,
+          "all_pr_mean": 0.7133,
+          "all_roc_std": 0.0005,
+          "ew_roc_mean": 0.9435,
+          "all_roc_mean": 0.9539
+        }
+      },
+      "status": "success",
+      "paired_deltas": {
+        "step_1": {
+          "to": "2. + supplier behaviour (no external data)",
+          "from": "1. inventory signals only",
+          "ew_pr_delta_std": 0.0024,
+          "all_pr_delta_std": 0.0028,
+          "ew_pr_delta_mean": 0.0143,
+          "ew_roc_delta_std": 0.0004,
+          "all_pr_delta_mean": 0.0116,
+          "all_roc_delta_std": 0.0003,
+          "ew_roc_delta_mean": -0.0012,
+          "all_roc_delta_mean": 0.0007
+        },
+        "step_2": {
+          "to": "3. + external data (weather, ports, news, country)",
+          "from": "2. + supplier behaviour (no external data)",
+          "ew_pr_delta_std": 0.0052,
+          "all_pr_delta_std": 0.0023,
+          "ew_pr_delta_mean": 0.0023,
+          "ew_roc_delta_std": 0.0008,
+          "all_pr_delta_mean": -0.0024,
+          "all_roc_delta_std": 0.0005,
+          "ew_roc_delta_mean": -0.0002,
+          "all_roc_delta_mean": -0.0002
+        }
+      }
+    },
+    "early_warning_subset": {
+      "n": 34113,
+      "prevalence": 0.0398,
+      "roc_auc": 0.943,
+      "pr_auc": 0.352,
+      "precision_at_top5pct": 0.385,
+      "stat_baseline_roc_auc": 0.613,
+      "stat_baseline_pr_auc": 0.182
+    }
+  },
+  "rolling_origin_evaluation": {
+    "n_splits": 5,
+    "mean_roc_auc": 0.9545,
+    "std_roc_auc": 0.0074,
+    "mean_pr_auc": 0.6841,
+    "std_pr_auc": 0.0381
+  },
+  "supplier_model": {
+    "champion": "xgboost_calibrated",
+    "champion_roc_auc": 0.904,
+    "champion_pr_auc": 0.648,
+    "xgboost_roc_auc": 0.905,
+    "xgboost_calibrated_roc_auc": 0.904,
+    "logistic_regression_roc_auc": 0.875,
+    "early_warning_subset": {
+      "n": 1977,
+      "roc_auc": 0.823,
+      "pr_auc": 0.164
+    }
+  },
+  "shipment_model": {
+    "champion": "logistic_regression",
+    "n_test": 20751,
+    "n_test_shipments": 1755,
+    "test_prevalence": 0.6321,
+    "champion_roc_auc": 0.789,
+    "champion_pr_auc": 0.88,
+    "cluster_bootstrap_ci": {
+      "pr_auc": {
+        "mean": 0.8805,
+        "ci_lower": 0.8637,
+        "ci_upper": 0.8959
+      },
+      "roc_auc": {
+        "mean": 0.7896,
+        "ci_lower": 0.7706,
+        "ci_upper": 0.8088
+      }
+    },
+    "censoring_disclosure": {
+      "note": "Multi-day late shipments stay in transit longer and emit more 2-day snapshots, inflating snapshot prevalence relative to per-shipment prevalence; right-censored open shipments <3d overdue are excluded.",
+      "fixed_2d_prevalence": 0.5345,
+      "snapshot_prevalence": 0.6321,
+      "completed_shipment_late_rate": 0.4809,
+      "unique_eval_shipment_late_rate": 0.5339
+    },
+    "xgboost_calibrated_roc_auc": 0.776,
+    "xgboost_calibrated_pr_auc": 0.863,
+    "early_warning_before_promised": {
+      "n": 17006,
+      "champion_roc_auc": 0.712,
+      "champion_pr_auc": 0.753,
+      "logistic_regression_roc_auc": 0.712,
+      "logistic_regression_pr_auc": 0.753,
+      "cluster_bootstrap_ci": {
+        "pr_auc": {
+          "mean": 0.7539,
+          "ci_lower": 0.7169,
+          "ci_upper": 0.7861
+        },
+        "roc_auc": {
+          "mean": 0.7126,
+          "ci_lower": 0.6889,
+          "ci_upper": 0.7388
+        }
+      }
+    },
+    "fixed_dispatch_plus2d": {
+      "n_shipments": 1753,
+      "logistic_regression_roc_auc": 0.742,
+      "logistic_regression_pr_auc": 0.774,
+      "xgboost_calibrated_roc_auc": 0.707,
+      "xgboost_calibrated_pr_auc": 0.729
+    }
+  },
+  "olist_order_placement": {
+    "n_test": 14471,
+    "test_prevalence": 0.0428,
+    "logistic_regression_roc_auc": 0.584,
+    "logistic_regression_pr_auc": 0.06,
+    "xgboost_roc_auc": 0.612,
+    "xgboost_pr_auc": 0.06,
+    "distance_only_roc_auc": 0.617
+  },
+  "olist_carrier_handover": {
+    "n_test": 14471,
+    "test_prevalence": 0.0428,
+    "logistic_regression_roc_auc": 0.763,
+    "xgboost_roc_auc": 0.794
+  },
+  "dataco_late_delivery": {
+    "n_test": 27078,
+    "test_prevalence": 0.5502,
+    "xgboost_roc_auc": 0.762,
+    "xgboost_pr_auc": 0.817
+  },
+  "olist_real_seller_scorecard": {
+    "total_sellers_evaluated": 1864,
+    "low_avg_late_rate_pct": 6.1,
+    "critical_avg_late_rate_pct": 48.9
+  },
+  "forecasting": {
+    "components_tested": 267,
+    "ensemble_wape": 0.178,
+    "ensemble_pi_coverage_80pct": 0.7901,
+    "ensemble_bias": -0.011,
+    "seasonal_naive_wape": 0.182,
+    "prophet_wape": 0.187,
+    "global_gb_wape": 0.17,
+    "engine_note": "Prophet fitted via Stan engine (17 intermittent series routed to TSB)"
+  },
+  "component_alerts_test": {
+    "alerts": 299,
+    "useful": 202,
+    "precision": 0.676,
+    "recall": 0.846,
+    "median_lead_days": 4.0,
+    "mean_lead_days": 6.2
+  },
+  "supplier_alerts": {
+    "raw_alerts_before_coalescing": 72,
+    "total_supplier_alerts": 69,
+    "alerts_matching_disruption": 10,
+    "steady_state_precision": "14.5%",
+    "actionable_steady_state_precision": "15.8%",
+    "disruption_window_precision": "17.5%",
+    "disruption_window_actionable_precision": "19.6%",
+    "detection_rate_val_test": "100.0%",
+    "detection_rate_all_periods": "54.5%",
+    "false_alert_rate": "0.01 alerts/supplier/week",
+    "multi_seed_detection_rate": "67.3% \u00b1 12.3%"
+  }
+}

@@ -1,0 +1,11 @@
+{
+  "file": "industry_erp.json",
+  "sha256": "71ffdcb9370076cef672a937461188b98b00422067ad6f6db806d581b3d3e7c8",
+  "bytes": 894,
+  "source": "Repository-generated synthetic audit fixture; acquisition timestamp is local fixture modification time",
+  "acquired_at": "2026-11-14T12:19:16.1229163Z",
+  "license_or_permission": "Synthetic project fixture; contains no private company extract",
+  "data_kind": "synthetic",
+  "delivery_mode": "file_snapshot",
+  "recorded_at": "2026-11-14T17:11:33.485450+00:00"
+}

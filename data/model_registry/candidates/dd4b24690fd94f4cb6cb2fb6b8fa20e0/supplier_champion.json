@@ -1,0 +1,5 @@
+{
+  "champion": "xgboost_calibrated",
+  "val_xgb_pr_auc": 0.6444,
+  "val_lr_pr_auc": 0.6126
+}

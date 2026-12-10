@@ -1,0 +1,149 @@
+"""Industry-brief acceptance checks that run without PostgreSQL or trained models."""
+import pandas as pd
+import pytest
+from fastapi import HTTPException
+
+from supplypulse.risk.scenarios import Params, ScenarioData, run_scenario, simulate_deterministic, simulate_mc
+from supplypulse.risk.scoring import level_of, stockpoint_rule_score, stockpoint_score
+
+
+def scenario_fixture():
+    inv = pd.DataFrame([{"component_id": "C1", "warehouse_id": "W1", "on_hand": 20.,
+                         "avg_daily_usage": 10., "unit_cost": 100.}]).set_index(
+                             ["component_id", "warehouse_id"])
+    sd = ScenarioData.__new__(ScenarioData)
+    sd.inv = inv
+    sd.asof = pd.Timestamp("2026-01-01")
+    sd.fc, sd.hist = {}, {}
+    sd.delay14 = pd.Series(dtype=float)
+    sd.orders = pd.DataFrame([{"component_id": "C1", "warehouse_id": "W1", "supplier_id": "S1",
+                               "outstanding_qty": 500., "overdue": 0., "promised_date": pd.Timestamp("2026-01-03")}])
+    return sd
+
+
+def test_brief_component_risk_escalates_with_falling_stock_and_supplier_delays():
+    # Same model probability isolates the effect of observable business signals.
+    states = pd.DataFrame([
+        dict(inv_vs_safety=1.0, cover_after_inbound=14., lead_time_planned=20.,
+             max_overdue=0., sm_lt_pct_change=10., sm_late_pct_30d=10.),
+        dict(inv_vs_safety=0.4, cover_after_inbound=4., lead_time_planned=28.,
+             max_overdue=10., sm_lt_pct_change=50., sm_late_pct_30d=60.),
+    ])
+    scores = stockpoint_score([0.2, 0.2], stockpoint_rule_score(states))
+    assert list(level_of(scores)) == ["medium", "high"]
+    assert scores.iloc[1] > scores.iloc[0]
+
+
+@pytest.mark.parametrize("simulate", [simulate_deterministic, simulate_mc])
+def test_late_bridge_cannot_improve_current_horizon(simulate):
+    sd = scenario_fixture()
+    baseline = simulate(sd, "C1", "W1", Params(supplier_id="S1", delay_days=60, n_sims=100))
+    late = simulate(sd, "C1", "W1", Params(supplier_id="S1", delay_days=60, n_sims=100,
+                                           bridge_days=20, bridge_lead_days=60))
+    assert late == baseline
+    timely = simulate(sd, "C1", "W1", Params(supplier_id="S1", delay_days=60, n_sims=100,
+                                             bridge_days=20, bridge_lead_days=2))
+    key = "units_short" if simulate is simulate_deterministic else "expected_units_short"
+    assert timely[key] < baseline[key]
+
+
+def test_supplier_delay_increases_shortage_and_mc_is_reproducible():
+    sd = scenario_fixture()
+    baseline = simulate_deterministic(sd, "C1", "W1", Params(supplier_id="S1"))
+    delayed = simulate_deterministic(sd, "C1", "W1", Params(supplier_id="S1", delay_days=14))
+    assert delayed["units_short"] > baseline["units_short"]
+    p = Params(supplier_id="S1", delay_days=14, n_sims=200)
+    result = simulate_mc(sd, "C1", "W1", p)
+    assert result == simulate_mc(sd, "C1", "W1", p)
+    assert 0 <= result["p_stockout_14d"] <= result["p_stockout_30d"] <= 1
+    assert "day 30-45" in result["first_stockout_histogram"]
+    assert sum(result["first_stockout_histogram"].values()) <= 200
+
+
+def test_same_stockpoint_three_state_comparison_has_one_horizon():
+    sd = scenario_fixture()
+    sd.inv["criticality"] = "B"
+    def compare(bridge, arrival):
+        params = Params(scope="component", component_id="C1", warehouse_id="W1", delay_days=40,
+                        bridge_days=bridge, bridge_lead_days=arrival, n_sims=100)
+        return run_scenario(params, sd, include_comparison=True)
+    baseline = compare(0, 10)
+    assert baseline["as_of_date"] == "2026-01-01"
+    assert baseline["comparison"]["disruption"] == baseline["comparison"]["mitigation"]
+    timely = compare(25, 2)["comparison"]
+    late = compare(25, 31)["comparison"]
+    assert late["disruption"] == late["mitigation"]
+    assert timely["baseline"] == late["baseline"] == baseline["comparison"]["baseline"]
+    for measure in ("expected_units_short_30d", "shortage_value_inr_30d"):
+        assert timely["baseline"][measure] < timely["disruption"][measure]
+        assert timely["mitigation"][measure] < timely["disruption"][measure]
+    assert timely["mitigation"]["shortage_value_inr_30d"] == pytest.approx(
+        timely["mitigation"]["expected_units_short_30d"] * 100)
+
+
+def test_scenario_reports_missing_supply_once_for_selected_stockpoints(monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from supplypulse.api import main
+
+    sd = scenario_fixture()
+    sd.inv["criticality"] = "B"
+    sd.sup = pd.DataFrame({"supplier_id": ["S2"], "backup_supplier_id": [None]}).set_index("supplier_id")
+    other = sd.inv.reset_index().assign(warehouse_id="W2").set_index(["component_id", "warehouse_id"])
+    sd.inv = pd.concat([sd.inv, other])
+    # S2 has outstanding supply but no usable schedule. The modeled stockpoint
+    # also relies on S1. W2 is outside this simulation.
+    sd.orders = pd.concat([sd.orders, pd.DataFrame([
+        {"component_id": "C1", "warehouse_id": "W1", "supplier_id": "S2", "promised_date": pd.NaT, "outstanding_qty": 35},
+        {"component_id": "C1", "warehouse_id": "W1", "supplier_id": "S2", "promised_date": pd.NaT, "outstanding_qty": None},
+        {"component_id": "C1", "warehouse_id": "W2", "supplier_id": "S3", "promised_date": pd.NaT, "outstanding_qty": 999},
+    ])], ignore_index=True)
+    monkeypatch.setattr(main, "scenario_data", lambda: sd)
+    monkeypatch.setitem(main.app.dependency_overrides, main.get_current_user,
+                        lambda: main.UserContext(user="test-planner", role="planner"))
+    client = TestClient(main.app)
+    request = {"scope": "supplier", "supplier_id": "S2", "delay_days": 10, "include_comparison": True, "n_sims": 100}
+    response = client.post("/v1/simulate", json=request)
+    assert response.status_code == 200, response.text
+    result = response.json()
+    assert result["summary"]["stockpoints_simulated"] == 1
+    assert result["receipt_coverage"] == {"scheduled_records": 1, "omitted_records": 2,
+                                           "known_omitted_units": 35, "unknown_quantity_records": 1}
+    assert result["comparison"]["baseline"] == result["comparison"]["disruption"]
+    assert result["comparison"]["baseline"] == result["comparison"]["mitigation"]
+    usable_only = sd.orders.iloc[:1].copy()
+    sd.orders = usable_only
+    scheduled = client.post("/v1/simulate", json={**request, "scope": "component", "component_id": "C1",
+                                                  "warehouse_id": "W1", "supplier_id": None}).json()
+    assert scheduled["comparison"]["baseline"] == result["comparison"]["baseline"]
+    assert scheduled["receipt_coverage"]["omitted_records"] == 0
+    empty = client.post("/v1/simulate", json=request).json()
+    assert empty["summary"]["stockpoints_simulated"] == 0
+    assert empty["receipt_coverage"] == dict.fromkeys(result["receipt_coverage"], 0)
+
+
+def test_readiness_requires_both_pipeline_outputs(monkeypatch):
+    from supplypulse.api import main
+    for suppliers, stockpoints in [(False, False), (True, False), (False, True)]:
+        monkeypatch.setattr(main, "q", lambda *_, suppliers=suppliers, stockpoints=stockpoints, **__: pd.DataFrame([
+            {"suppliers": suppliers, "stockpoints": stockpoints}]))
+        with pytest.raises(HTTPException) as exc:
+            main.readiness()
+        assert exc.value.status_code == 503
+    monkeypatch.setattr(main, "q", lambda *_, **__: pd.DataFrame([
+        {"suppliers": True, "stockpoints": True}]))
+    assert main.readiness()["status"] == "ready"
+
+
+def test_database_errors_do_not_disclose_connection_details(monkeypatch):
+    from supplypulse.api import main
+    def fail(*args, **kwargs):
+        raise RuntimeError("postgresql://private-user:private-password@internal-host/db")
+    monkeypatch.setattr(main.pd, "read_sql", fail)
+    for call, code in [(lambda: main.q("SELECT 1"), 500), (main.health, 503), (main.readiness, 503)]:
+        with pytest.raises(HTTPException) as exc:
+            call()
+        assert exc.value.status_code == code
+        assert "private" not in exc.value.detail
+        assert "internal-host" not in exc.value.detail
+    assert main.liveness()["status"] == "ok"

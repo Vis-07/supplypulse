@@ -1,0 +1,24 @@
+# SupplyPulse Development Override Compose File
+# Usage:
+#   docker compose -f docker-compose.yml -f docker-compose.dev.yml --profile app up -d
+services:
+  api:
+    volumes:
+      - ./src:/app/src
+      - ./sql:/app/sql
+
+  dashboard:
+    volumes:
+      - ./src:/app/src
+      - ./sql:/app/sql
+
+  pipeline:
+    volumes:
+      - ./src:/app/src
+      - ./sql:/app/sql
+
+  worker:
+    volumes:
+      - ./src:/app/src
+      - ./sql:/app/sql
+

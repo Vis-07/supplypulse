@@ -1,0 +1,314 @@
+{
+  "format_version": 1,
+  "snapshot_identity": "SHA-256 of each exact raw file. Original download times and upstream release identifiers were not recorded. Local modification times are provided separately.",
+  "sources": {
+    "olist": {
+      "publisher": "Olist",
+      "source": "https://www.kaggle.com/datasets/olistbr/brazilian-ecommerce",
+      "directory": "Olist Brazilian E-Commerce Dataset",
+      "purpose": "Observed seller orders, promised and actual deliveries; delivery benchmarks and the forward seller study."
+    },
+    "dataco": {
+      "publisher": "DataCo",
+      "source": "https://www.kaggle.com/datasets/shashwatwork/dataco-smart-supply-chain-for-big-data-analysis",
+      "directory": "DataCo Smart Supply Chain",
+      "purpose": "Observed shipment durations and delay labels for benchmarking and generator dispersion."
+    },
+    "portwatch": {
+      "publisher": "IMF PortWatch",
+      "source": "https://portwatch.imf.org/",
+      "directory": "IMF_PortWatch",
+      "purpose": "Observed maritime traffic for public context and historical event checks."
+    },
+    "worldbank": {
+      "publisher": "World Bank",
+      "source": "https://lpi.worldbank.org/",
+      "directory": "World Bank Logistics Performance Index",
+      "purpose": "Country-level logistics indicators."
+    },
+    "gscpi": {
+      "publisher": "Federal Reserve Bank of New York",
+      "source": "https://www.newyorkfed.org/research/policy/gscpi",
+      "directory": "New York Fed – Global Supply Chain Pressure Index",
+      "purpose": "Monthly global supply pressure."
+    },
+    "weather": {
+      "publisher": "Open-Meteo",
+      "source": "https://open-meteo.com/en/docs/historical-weather-api",
+      "directory": "WEATHER",
+      "purpose": "Historical weather grids aggregated into daily location-level indicators."
+    }
+  },
+  "synthetic_inputs": {
+    "full_erp": {
+      "seed": 42,
+      "months": 18,
+      "n_suppliers": 60,
+      "n_components": 250,
+      "n_warehouses": 8,
+      "end_date": "2026-10-31",
+      "use_external": true,
+      "implementation": "src/supplypulse/data_gen/erp_generator.py"
+    },
+    "order_shadow_study": {
+      "seed": 9137,
+      "months": 9,
+      "n_suppliers": 15,
+      "n_components": 40,
+      "n_warehouses": 3,
+      "end_date": "2027-10-31",
+      "use_external": false,
+      "implementation": "scripts/rehearse_order_warnings.py"
+    },
+    "industry_case": {
+      "kind": "Deterministic authored synthetic ERP history",
+      "implementation": "scripts/restore_industry_case.py"
+    },
+    "generated_fields": [
+      "supplier and component identities and relationships",
+      "purchase orders, shipment lots, ETAs and receipts",
+      "warehouse balances, safety stocks, demand, prices and action assumptions"
+    ]
+  },
+  "files": [
+    {
+      "source": "olist",
+      "path": "Olist Brazilian E-Commerce Dataset/olist_orders_dataset.csv",
+      "fields": [
+        "order_id",
+        "customer_id",
+        "order_status",
+        "order_purchase_timestamp",
+        "order_approved_at",
+        "order_delivered_carrier_date",
+        "order_delivered_customer_date",
+        "order_estimated_delivery_date"
+      ],
+      "use": "Delivery dates, outcomes, as-of eligibility and order joins.",
+      "sha256": "8df58ef3d2d7e9944010f7beecd9b75367f5588ec6e3c91cec19ae3345ef9ecf",
+      "bytes": 17654914,
+      "local_modified_utc": "2026-10-31T18:12:44.873147+00:00"
+    },
+    {
+      "source": "olist",
+      "path": "Olist Brazilian E-Commerce Dataset/olist_order_items_dataset.csv",
+      "fields": [
+        "order_id",
+        "order_item_id",
+        "product_id",
+        "seller_id",
+        "price",
+        "freight_value"
+      ],
+      "use": "Associate sellers and items with orders; aggregate price, freight and weight.",
+      "sha256": "0bc4d068c4fe38cbb01bd90e8746e3c613fe7b4baef75fab7b0e329701c3e279",
+      "bytes": 15438671,
+      "local_modified_utc": "2026-10-31T18:12:44.330660+00:00"
+    },
+    {
+      "source": "olist",
+      "path": "Olist Brazilian E-Commerce Dataset/olist_customers_dataset.csv",
+      "fields": [
+        "customer_id",
+        "customer_state",
+        "customer_zip_code_prefix"
+      ],
+      "use": "Destination geography for shipment benchmarks.",
+      "sha256": "983a422239e1712ded753b3bf9ecf47dc73f144d306029dcfa99e70a226883d2",
+      "bytes": 9033957,
+      "local_modified_utc": "2026-10-31T18:12:45.222566+00:00"
+    },
+    {
+      "source": "olist",
+      "path": "Olist Brazilian E-Commerce Dataset/olist_sellers_dataset.csv",
+      "fields": [
+        "seller_id",
+        "seller_state",
+        "seller_zip_code_prefix"
+      ],
+      "use": "Origin geography and seller directories.",
+      "sha256": "1f643d2b950373b85735e7794b20986f528d7a000432e7c6f9bcbb44d0846a0e",
+      "bytes": 174703,
+      "local_modified_utc": "2026-10-31T18:12:45.015810+00:00"
+    },
+    {
+      "source": "olist",
+      "path": "Olist Brazilian E-Commerce Dataset/olist_products_dataset.csv",
+      "fields": [
+        "product_id",
+        "product_weight_g"
+      ],
+      "use": "Product weight for order-level aggregates.",
+      "sha256": "3e6569628a17fbc75fd206ee357b59e20364b9afa90f5b6cd5b4d624c58aa9cc",
+      "bytes": 2379446,
+      "local_modified_utc": "2026-10-31T18:12:44.955659+00:00"
+    },
+    {
+      "source": "olist",
+      "path": "Olist Brazilian E-Commerce Dataset/olist_geolocation_dataset.csv",
+      "fields": [
+        "geolocation_zip_code_prefix",
+        "geolocation_lat",
+        "geolocation_lng"
+      ],
+      "use": "Approximate origin-to-destination distance using postal prefix means.",
+      "sha256": "b514f6fc991b9566aeba02aa5d67e2c3630f034b60a0e05aa0d082a3b66d88d6",
+      "bytes": 61273883,
+      "local_modified_utc": "2026-10-31T18:12:45.553592+00:00"
+    },
+    {
+      "source": "dataco",
+      "path": "DataCo Smart Supply Chain/DataCoSupplyChainDataset.csv",
+      "fields": [
+        "Order Id",
+        "Order Item Id",
+        "order date (DateOrders)",
+        "shipping date (DateOrders)",
+        "Days for shipping (real)",
+        "Days for shipment (scheduled)",
+        "Late_delivery_risk",
+        "Delivery Status",
+        "Shipping Mode",
+        "Market",
+        "Order Region",
+        "Order Country",
+        "Category Name",
+        "Order Item Quantity",
+        "Sales",
+        "Order Status",
+        "Latitude",
+        "Longitude"
+      ],
+      "use": "Selected shipment columns feed delivery benchmarks. The generator calibrates lead-time dispersion from shipping duration and mode.",
+      "sha256": "fa6d022ed437155e1a2f0378710602848703c8a7f203f7ff5d77805bf8480aa6",
+      "bytes": 95910149,
+      "local_modified_utc": "2026-10-31T18:09:03.339113+00:00"
+    },
+    {
+      "source": "portwatch",
+      "path": "IMF_PortWatch/Daily_Chokepoints_Data.csv",
+      "fields": [
+        "date",
+        "portid",
+        "portname",
+        "n_total"
+      ],
+      "use": "Daily vessel transits; the industry case cites one Suez observation.",
+      "sha256": "7b56fbaffba58c16ef0ff6e6024846438647e7d15861911f9c67932116f4d439",
+      "bytes": 9156759,
+      "local_modified_utc": "2026-10-31T18:43:26.206783+00:00"
+    },
+    {
+      "source": "portwatch",
+      "path": "IMF_PortWatch/Daily_Ports_Data.csv",
+      "fields": [
+        "date",
+        "portid",
+        "portname",
+        "ISO3",
+        "portcalls"
+      ],
+      "use": "Daily calls at selected ports.",
+      "sha256": "7ee7fde83703d13eae6177d34d65444b171ba8b5bb5859dbb340177f81652014",
+      "bytes": 649027881,
+      "local_modified_utc": "2026-10-31T18:43:05.456110+00:00"
+    },
+    {
+      "source": "worldbank",
+      "path": "World Bank Logistics Performance Index/LPICSV.csv",
+      "fields": [
+        "Country Code",
+        "Indicator Code",
+        "survey year columns"
+      ],
+      "use": "Melt survey years and retain the eight configured LPI indicators.",
+      "sha256": "6023942d4ce35451a54c85bfcdcc4a777fb6c97cf2dc6a0a50644a2dacd7dfcb",
+      "bytes": 533656,
+      "local_modified_utc": "2026-10-31T18:14:14.215350+00:00"
+    },
+    {
+      "source": "gscpi",
+      "path": "New York Fed – Global Supply Chain Pressure Index/gscpi_data.xls",
+      "fields": [
+        "GSCPI Monthly Data, column A: month-end date",
+        "GSCPI Monthly Data, column B: GSCPI value"
+      ],
+      "use": "Monthly dated index used in macro context and historical comparisons.",
+      "sha256": "781bc95d377d235563c9be9a63042af02b803b6c5ffb6f3dd1148d0a23a5d301",
+      "bytes": 105984,
+      "local_modified_utc": "2026-10-31T18:15:38.699530+00:00"
+    },
+    {
+      "source": "weather",
+      "path": "WEATHER/open-meteo-31.25N121.50E3m.csv",
+      "fields": [
+        "latitude",
+        "longitude",
+        "location_id when present",
+        "time",
+        "temperature_2m (°C)",
+        "rain (mm)",
+        "snowfall (cm)",
+        "wind_speed_10m (km/h)"
+      ],
+      "use": "Site metadata and hourly observations for daily precipitation, peak wind and mean temperature.",
+      "sha256": "4465234c21f0548ad8d59c24380faf5a50610b751d25e2bbbd3fb4df4102d7db",
+      "bytes": 39569710,
+      "local_modified_utc": "2026-10-31T18:36:19.892734+00:00"
+    },
+    {
+      "source": "weather",
+      "path": "WEATHER/open-meteo-40.50N3.75W667m.csv",
+      "fields": [
+        "latitude",
+        "longitude",
+        "location_id when present",
+        "time",
+        "temperature_2m (°C)",
+        "rain (mm)",
+        "snowfall (cm)",
+        "wind_speed_10m (km/h)"
+      ],
+      "use": "Site metadata and hourly observations for daily precipitation, peak wind and mean temperature.",
+      "sha256": "fc0017ee7ded3f310cf33cea5fee0a532e7f594459fd5ca8644a04e0fd636778",
+      "bytes": 44899132,
+      "local_modified_utc": "2026-10-31T18:37:42.829647+00:00"
+    },
+    {
+      "source": "weather",
+      "path": "WEATHER/open-meteo-48.75N2.25E50m.csv",
+      "fields": [
+        "latitude",
+        "longitude",
+        "location_id when present",
+        "time",
+        "temperature_2m (°C)",
+        "rain (mm)",
+        "snowfall (cm)",
+        "wind_speed_10m (km/h)"
+      ],
+      "use": "Site metadata and hourly observations for daily precipitation, peak wind and mean temperature.",
+      "sha256": "6ecb678a44000a717458abbf3239685943c9ec63429aa65316e5d8a42e1dea47",
+      "bytes": 45113190,
+      "local_modified_utc": "2026-10-31T18:38:39.105831+00:00"
+    },
+    {
+      "source": "weather",
+      "path": "WEATHER/open-meteo-52.50N13.50E38m.csv",
+      "fields": [
+        "latitude",
+        "longitude",
+        "location_id when present",
+        "time",
+        "temperature_2m (°C)",
+        "rain (mm)",
+        "snowfall (cm)",
+        "wind_speed_10m (km/h)"
+      ],
+      "use": "Site metadata and hourly observations for daily precipitation, peak wind and mean temperature.",
+      "sha256": "f2b60b91e076456907cf84b0cc1c872e116a60c573efaa5ce546232327688623",
+      "bytes": 5497309,
+      "local_modified_utc": "2026-10-31T18:31:24.885817+00:00"
+    }
+  ]
+}

@@ -1,0 +1,51 @@
+{
+  "dataset": "Olist Brazilian E-Commerce Public Dataset",
+  "rule_version": "olist-reliability-trend-v1",
+  "history_start": "2017-01-01",
+  "frozen_at": "2018-04-01",
+  "future_purchases_end_exclusive": "2018-07-01",
+  "followup_end_exclusive": "2018-10-01",
+  "minimum_historical_deliveries": 5,
+  "watch_share_of_eligible_sellers": 0.1,
+  "scored_sellers": 1161,
+  "historical_deliveries_of_scored_sellers": 57861,
+  "all_future_orders": 19979,
+  "multi_or_unassigned_future_orders": 377,
+  "future_orders_without_eligible_seller": 4208,
+  "future_orders_of_scored_sellers": 15394,
+  "unobserved_or_invalid_future_deliveries": 225,
+  "evaluated_future_deliveries": 15169,
+  "sellers_with_evaluated_orders": 797,
+  "late_deliveries": 647,
+  "observed_late_rate": 0.04265277869338783,
+  "methods": {
+    "historical_rate": {
+      "flagged_sellers_at_freeze": 117,
+      "flagged_sellers_with_evaluated_orders": 75,
+      "flagged_sellers_with_a_late_order": 23,
+      "flagged_orders": 906,
+      "late_flagged_orders": 45,
+      "missed_late_orders": 602,
+      "precision": 0.04966887417218543,
+      "recall": 0.0695517774343122,
+      "roc_auc": 0.5376178167666305,
+      "average_precision": 0.04853310756779374
+    },
+    "seller_rule": {
+      "flagged_sellers_at_freeze": 117,
+      "flagged_sellers_with_evaluated_orders": 60,
+      "flagged_sellers_with_a_late_order": 12,
+      "flagged_orders": 579,
+      "late_flagged_orders": 29,
+      "missed_late_orders": 618,
+      "precision": 0.05008635578583765,
+      "recall": 0.04482225656877898,
+      "roc_auc": 0.5424632604541593,
+      "average_precision": 0.04827916495680148
+    }
+  },
+  "source_sha256": {
+    "olist_orders_dataset.csv": "8df58ef3d2d7e9944010f7beecd9b75367f5588ec6e3c91cec19ae3345ef9ecf",
+    "olist_order_items_dataset.csv": "0bc4d068c4fe38cbb01bd90e8746e3c613fe7b4baef75fab7b0e329701c3e279"
+  }
+}

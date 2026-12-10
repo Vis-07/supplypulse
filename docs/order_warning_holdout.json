@@ -1,0 +1,41 @@
+{
+  "source": "Synthetic warehouse replay",
+  "seed": 9137,
+  "rule": "po-eta-cover-v1",
+  "warehouse": "W01",
+  "ledger": {
+    "receipts_checked": 67,
+    "received_units": 24876,
+    "partial_receipts": 8
+  },
+  "same_cases_and_evidence_after_replay": true,
+  "shadow_notifications": 0,
+  "observations": 377,
+  "window_start": "2027-09-01",
+  "window_end": "2027-10-17",
+  "receipt_ledger_complete_through": "2027-10-31",
+  "scored_days": 47,
+  "calendar_days": 47,
+  "orders_evaluated": 52,
+  "disruption_starts": 20,
+  "warned_disruptions": 17,
+  "missed_disruptions": 3,
+  "unknown_orders": 0,
+  "warnings": 26,
+  "useful_warnings": 17,
+  "other_evaluable_warnings": 9,
+  "unknown_warning_outcomes": 0,
+  "precision": 0.6538461538461539,
+  "recall": 0.85,
+  "median_advance_days": 6,
+  "measured_advance_cases": 17,
+  "total_warnings_per_calendar_week": 3.872340425531915,
+  "workload_by_buyer": [
+    {
+      "buyer": "synthetic-buyer",
+      "warnings": 26,
+      "observed_days": 47,
+      "warnings_per_buyer_week": 3.872340425531915
+    }
+  ]
+}

@@ -1,0 +1,11 @@
+{
+  "reliability": 0.298,
+  "leadtime": 0.244,
+  "inventory": 0.037,
+  "financial": 0.322,
+  "weather": 0.046,
+  "country": 0.0,
+  "event": 0.046,
+  "port": 0.007,
+  "dependency": 0.0
+}

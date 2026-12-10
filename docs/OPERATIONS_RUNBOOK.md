@@ -1,0 +1,72 @@
+# SupplyPulse operations runbook
+
+Updated 15 November 2026. This guide separates local demonstration from single-company production setup. Company data approval, TLS, provider delivery and the shadow-mode pilot are release gates, not implied by a passing unit suite.
+
+## Local demonstration
+
+Use the development Compose file and its documented demo credentials only on a local machine. Start PostgreSQL first, install the Python project, set the database connection environment, then run `python -m supplypulse.db init`. The local verification database uses port 55432 because port 5432 is unavailable on this workstation. Run `python -m pytest -q` with `SUPPLYPULSE_REQUIRE_DB_TESTS=true` against a populated test database. `python scripts/verify_sample_ingestion.py` deliberately requires a database name containing `_audit_` or `_demo_` and refuses production.
+
+The supplied ERP fixture and model candidate are synthetic. The complete raw public datasets are excluded from the submission. Snapshot loaders need licensed/approved input files; an absent file is not evidence that a live feed succeeded.
+
+## Planner workflows
+
+- **Overview**. Select a warehouse and apply the filter. Click the number under **Stockpoints at risk** to see the component and warehouse behind each high or critical score. A related alert links to its inbox record. A stockpoint can cross the high-risk boundary before it satisfies the conditions for an alert.
+- **Alerts & Actions**. Open an unassigned case and select **Take ownership**. The inbox and decision history record the signed-in employee. A second employee cannot take the same case using this control.
+- **Supplier delivery commitments**. Open a component alert, enter a purchase order for that component and warehouse, and record the promised total quantity and due date. Receipts across shipments for that order count toward the same promise. After a receipt import, select **Refresh receipts** to see the remaining units, days of cover and projected 14-day shortage. The projection uses the latest inventory closing balance, posted receipts after that balance, observed demand where available, and the recorded daily usage otherwise. A receipt on the inventory closing date is already included in the balance.
+- **Warehouse imports**. An employee with ERP import access can upload a UTF-8 CSV for suppliers, orders, shipments, inventory or demand. The page lists required columns and previews the first eight rows. Fix validation errors before saving. For a posted shipment receipt, include its purchase order, shipment ID, ship date, actual arrival date and quantity received. Use a separate shipment ID for each additional lot. Re-uploading the same file reports the prior import and leaves the counts unchanged. For a correction to an existing order or shipment, provide a later source_updated_at timestamp so the loader can distinguish revisions.
+
+## Production prerequisites
+
+For a dedicated shadow deployment, follow the [one-warehouse ERP pilot](WAREHOUSE_ERP_PILOT.md) to scope imports, verify posted receipts and balances, and review order warnings.
+
+- Use `docker-compose.production.yml` as the standalone deployment. Do not layer the development Compose profile over it. Run either its daily scheduler or an independently managed Airflow deployment, never both.
+- Supply `POSTGRES_PASSWORD` for the migration owner, a different `POSTGRES_RUNTIME_PASSWORD` (at least 24 characters), a random `API_TOKEN` (at least 32 characters recommended), and the externally reachable HTTPS `PUBLIC_BASE_URL` from the secret manager. Reserved password characters are supported through SQLAlchemy URL objects.
+- Set `ERP_DROP_DIR` to the approved host directory where the company extractor atomically publishes completed CSV drops. Set `CONTEXT_SNAPSHOT_DIR` to the approved public snapshot directory. Runtime mounts are read-only. A directory scan with no new file does not manufacture an ingestion heartbeat. A successful confirmed empty orders payload may do so; an empty inventory snapshot does not satisfy inventory coverage.
+- Terminate HTTPS at a managed gateway pointing to the loopback-only dashboard/API ports. Keep PostgreSQL private. Configure backups and restore retention before ingestion.
+- The migration service creates the schema and provisions a separate non-superuser runtime role with data permissions, no schema ownership or DDL grants. This is a single-company boundary, not tenant isolation; tighter separation between API/ETL/identity roles remains an organizational hardening option.
+
+## Cold setup and artifact provisioning
+
+1. Build with `docker compose -f docker-compose.production.yml build`. Start schema services with `docker compose -f docker-compose.production.yml up -d postgres migrate`. Confirm the migrate service exited successfully; migrations run through revision 019. On an existing installation first back up and run `python scripts/migration_preflight.py`. Duplicate alert keys stop upgrade with a report; never delete historical evidence just to pass the unique index.
+2. Bootstrap the initial administrator interactively using `docker compose -f docker-compose.production.yml run --rm --no-deps api python scripts/bootstrap_admin.py --email administrator@your-company.example --name "Platform Administrator"`. Replace the example identity. No JSON identity directory or default production account is used. Bootstrap refuses to replace an active administrator.
+3. Import an approved complete model bundle. Bind-mount its host directory as `/approved:ro` into a one-off worker and run `python -m supplypulse.models.bundles verify /approved`, then `python -m supplypulse.models.bundles import /approved`. For example: `docker compose -f docker-compose.production.yml run --rm --no-deps --volume "/srv/approved-model:/approved:ro" worker python -m supplypulse.models.bundles import /approved`. Replace the host path with the approved bundle directory. The importer verifies every artifact checksum and the stockpoint baseline fingerprint, copies to an immutable version directory under `/app/data/model_registry/releases`, and prints the version. Only accept trusted publishers: joblib files can execute code, and checksums do not establish publisher trust.
+4. Bind-mount the sponsor-approved acceptance policy, then run `python -m supplypulse.models.bundles promote VERSION --approval CHANGE_OR_SIGNOFF_REFERENCE --policy /approved-policy.json` in a one-off worker. Policy format is `{"acceptance_reference":"SIGNED_REFERENCE","metrics":{"stockpoint_model.xgboost_calibrated.brier":{"max":APPROVED_NUMBER}}}`. Replace the example with approved thresholds, alert budget, lead time and segment criteria; do not treat demonstration limits as business approval. Missing/nonfinite metrics and failing thresholds block promotion. The pointer replacement is atomic and promotion history retains the previous version. `rollback` accepts the previous VERSION with an approval reference and policy, verifies its bundle, then switches the pointer back. Scorers resolve the pointer per run; restart application workers after a controlled rollout to clear any old in-memory views.
+5. Provision approved operational/master data through the importer. Start with `erp_ingest` after migration, then build features. Train only if no approved bundle exists: `python -m supplypulse.models.candidate` writes a separate candidate with temporal holdout metrics and its exact drift baseline. It never promotes automatically. Candidate training stores its reports outside the serving champion registry. In production, direct training into the live model directory and synthetic ERP generation are blocked.
+6. Start the remaining services with `docker compose -f docker-compose.production.yml up -d`. The scheduler enqueues the latest due 05:00 UTC slot automatically, deduplicated in PostgreSQL even across restarts or replicas. It runs ERP ingestion, contextual refresh, pre-DQ, features, forecast, scoring, post-DQ, alerts, summary and monitoring. Downtime coalesces into the latest due slot; a failed run requires investigation and explicit retry, not blind replay.
+7. Inspect `/v1/operations/status` using an authorized monitoring account. Verify the schedule job completed, critical feeds have successful recent ingestion, current inventory coverage and DQ checks pass, models are approved, and `/v1/ready` returns ready. Empty volumes or dated fixtures must not pass strict production readiness. Do not disable strict readiness to make a demo look operational.
+
+## Data health and service diagnostics
+
+`/live` is process liveness, `/health` is DB connectivity. In production `/ready` is a strict traffic gate: recent successful pipeline and scheduled job, mandatory feed ingestion SLAs, inventory event coverage, critical DQ, scoring coverage and verified champion artifacts. Historical demonstration mode checks available outputs only and explicitly identifies that reduced mode.
+
+Orders without new business events can remain healthy after a confirmed successful empty ingest. Stale/failed mandatory sources fail readiness. Weather, PortWatch and indicators are advisory by default and are listed as degraded without taking the application offline. Set `FEED_<SOURCE>_REQUIRED` and `FEED_<SOURCE>_SLA_HOURS` from sponsor-approved policy. Inventory event coverage also uses `INVENTORY_COVERAGE_DAYS` (default 1). Event dates are displayed separately from ingestion timestamps. Optional contextual failures may still limit a feature/model's validity; approve missing-data behavior before use.
+
+The dashboard displays critical data-quality health separately from freshness and prominently blocks an all-clear interpretation when critical checks fail. Unknown checks remain unknown. `/v1/models/provenance/VERSION` returns model identity, artifact/calibration/schema digests and training ID for newly scored models. Legacy scores remain explicitly legacy; do not fabricate provenance for them.
+
+## Authentication and browser controls
+
+Production employees come from the database identity directory. Sessions expire after 24 hours; logout, disable, role change and password reset revoke them. An unavailable session store rejects access. UI cookies contain opaque IDs, with shared server-side data, secure/HttpOnly/SameSite attributes and browser-origin checks. Production login throttling is shared through PostgreSQL. Deploy behind HTTPS and validate the actual ingress origin configuration.
+
+## Notifications and mitigation workflow
+
+Delivery is disabled by default. Before enabling, set `ALERT_CHANNELS` (`email`, `slack` or both), valid `PUBLIC_BASE_URL`, `DELIVERY_APPROVAL_REFERENCE`, SMTP TLS/from/recipient configuration, and `CRITICAL_ALERT_EMAIL` for escalation; Slack requires its HTTPS webhook. Put these secrets in the secret manager. Verify actual staging delivery to the intended recipients before recording approval and enabling `ALERT_DELIVERY_ENABLED=true`. Configuration failure stops sending before consuming attempts.
+
+The policy is one notification per severity per alert lifetime: repeated same-risk runs do not resend; high-to-critical creates one new critical event, including for an acknowledged alert. New-evidence and time-based reminder notifications are intentionally disabled until the sponsor defines their cooldown/recipient policy. Critical recipients are captured in the event payload. Channels are explicit deployment preferences.
+
+Workers claim notifications with two-minute leases in short transactions, send outside database transactions, then finalize using the lease token. Expired leases can be recovered; a stale worker cannot overwrite a newer claim. Provider acceptance followed by a crash can still cause duplicate delivery: this is at-least-once delivery, not exactly-once. Provider-side stable Message-ID support can help deduplicate.
+
+After eight failed provider attempts, the event is failed/dead-lettered. `/v1/operations/status` exposes failed counts and requires attention; connect this endpoint to the organization's monitoring system. Investigate provider/recipient errors before an operator requeues a specific event. Retain its attempt history. Pipeline interruption similarly leaves a failed job for review before retry.
+
+Manager approval authorizes planning only; it does not place a purchase order. Assignment needs owner/due date, execution needs a workflow reference, and manager verification needs an observed result. Realized savings can only be recorded with verified completion. Action transitions and delivery receipts are auditable.
+
+## Model monitoring and pilot acceptance
+
+A newly trained candidate contains a matching monitoring baseline. Bundled legacy artifacts without it are not eligible for verified bundle import. PSI reports unavailable when baseline/version/features are missing. Calibration uses contemporaneously issued predictions joined to matured outcomes; historical backfills cannot prove live calibration. Synthetic holdout metrics remain synthetic even after retraining.
+
+Before business acceptance, approve a shadow-mode protocol recording false alerts, missed disruptions, lead time, weekly planner workload, PR-AUC/Brier/ECE, forecast error and coverage versus seasonal/naive baselines, criticality-segment performance, and actual mitigation outcomes. Company capacity, qualification, MOQ and donor-stock constraints remain required to validate action feasibility.
+
+## Recovery and release checks
+
+Back up PostgreSQL plus approved artifact releases, policies, promotion history and immutable source extracts. Restore into a separately named staging database, rerun migrations, compare reconciled row counts/checksums, import the same model version, validate login/revocation and verify safe worker recovery before restoring traffic. Never restore over the running database as an unreviewed test. The supplied verification report states exactly which restore/deployment checks were executed; external HTTPS, provider delivery and sponsor acceptance must not be inferred.
+
+Run regression tests with DB checks required, lint, compilation, dependency scans/SBOM and the critical workflow tests. Record the image digest and dependency lock used on Linux. Package the release using `python scripts/package_submission.py`; its ZIP excludes local secrets, raw datasets, scratch files and tooling caches. See `SECOND_AUDIT_REMEDIATION.md` for current evidence and residual gaps.

@@ -1,0 +1,239 @@
+"""Planner-facing evidence, economic comparisons and decision details."""
+from urllib.parse import urlencode
+
+import plotly.graph_objects as go
+from dash import dcc, html
+
+from supplypulse.formatting import inr
+from supplypulse.risk.prescriptive import METHOD, NO_COSTED_OPTION
+
+HISTORICAL_ASSUMPTIONS = {
+    "air_expedite": ("Transit reduced by 10–14 days", "Confirm carrier capacity and cutoff"),
+    "switch_backup_supplier": ("Backup lead time of 5–7 days", "Confirm qualification, MOQ and capacity"),
+    "transfer_buffer_stock": ("Transfer arrives in 2–3 days", "Confirm donor surplus and route"),
+    "accept_risk": ("Current inbound schedule", "Monitor stock and delivery dates"),
+}
+
+
+def compare_actions(alert, can_approve):
+    options = alert.get("prescriptive_action_options", [])
+    if not options:
+        return html.P(alert.get("options_unavailable_reason") or "No recorded estimates.")
+    dated = any(o.get("estimation_method") == METHOD for o in options)
+    day = str(alert.get("as_of_date") or alert.get("created_at") or "date unavailable")[:10]
+    available = []
+    rows = []
+    columns = ["Action", "Net benefit (INR)", "Cost (INR)", "Quantity and timing", "Feasibility"]
+    for option in options:
+        action = option["action_type"]
+        state = option.get("feasibility", "historical")
+        if state != "unavailable" and option.get("estimated_cost") is not None and option.get("net_savings") is not None:
+            available.append(option)
+        historical_timing, owner_check = HISTORICAL_ASSUMPTIONS.get(action, ("ETA unrecorded", "Confirm operational inputs"))
+        if action == "accept_risk":
+            timing = "Current inbound schedule"
+            check = "Monitor stock and receipts"
+        elif state == "historical":
+            timing = f"Historical assumption · {historical_timing}"
+            check = owner_check
+        else:
+            identifiers = " · ".join(str(option[k]) for k in ("source_id", "order_id", "shipment_id", "quote_id") if option.get(k))
+            eta = option.get("revised_eta")
+            original = option.get("original_eta")
+            timing = html.Div([
+                html.Div(f"{option['quantity']:g} units") if option.get("quantity") is not None else None,
+                html.Div(f"{original} → {eta}" if original and eta else f"Arrival {eta or 'unconfirmed'}"),
+                html.Small(identifiers),
+            ])
+            check = "Unavailable" if state == "unavailable" else owner_check
+        title = option["title"]
+        badge = None
+        if option.get("is_recommended"):
+            if dated and action == "accept_risk":
+                badge = title
+                title = "Monitor stock and verify receipts"
+                if badge == NO_COSTED_OPTION:
+                    check = "Confirm receipt dates and obtain quotes if additional supply is needed."
+            else:
+                badge = "Monitor daily" if action == "accept_risk" else "Best estimated benefit · feasibility pending"
+        roi = option.get("roi_pct")
+        benefit, cost, saving = [inr(option[k]) if option.get(k) is not None else "Unavailable"
+                                 for k in ("net_savings", "estimated_cost", "estimated_saving")]
+        probability = f'{option["p_after"]:.1%}' if option.get("p_after") is not None else "Unavailable"
+        details = html.Details([
+            html.Summary("Estimate details"),
+            html.P(f"Avoided loss {saving} · " + (f"ROI {roi:.1f}%" if roi is not None else "ROI unavailable")),
+            html.P(("Served 14d probability (fixed) " if dated else "Modeled 14-day probability ") + probability),
+            html.P(option.get("description")),
+        ])
+        cells = [
+            html.Div([html.Strong(title), html.Small(badge, className="ops-benefit-label") if badge else None]),
+            html.Strong(benefit), cost, timing, html.Div([check, details]),
+        ]
+        rows.append(html.Tr([html.Td(c, **{"data-label": name}) for name, c in zip(columns, cells)]))
+    return html.Div([
+        html.P(f"Historical illustration · {day}. These modeled amounts use the archived action assumptions."
+               if not dated else "Every option uses the same served 14-day stockout probability. "
+               "Moving supply changes the projected shortage quantity and downtime. The quote gives the intervention cost."),
+        html.P("Net benefit is avoided expected loss less intervention cost. Confirm quantity, capacity, arrival and cost before execution."),
+        html.Div(html.Table([html.Thead(html.Tr([html.Th(c) for c in columns])), html.Tbody(rows)],
+                            className="sp-decision-table ops-action-comparison"), style={"overflowX": "auto"}),
+        html.Div("Action for approval or rejection", className="planner-select-label") if can_approve else None,
+        dcc.Dropdown(id={"type": "op-selected-action", "alert": alert["alert_id"]},
+                     options=[{"label": "Monitor stock and verify receipts" if dated and o["action_type"] == "accept_risk"
+                               else o["title"], "value": o["action_type"]} for o in available],
+                     value=next((o["action_type"] for o in available if o["is_recommended"]), None) if can_approve else None,
+                     clearable=False, disabled=not can_approve or not available, style={"display": "block" if can_approve else "none"}),
+    ])
+
+
+def drivers_figure(ev):
+    drivers = ev.get("drivers", [])
+    fig = go.Figure()
+    if drivers:
+        labels = [r["text"].removeprefix("Model driver: ").split(" =")[0] for r in drivers]
+        if all(r.get("raw_shap") is not None and r.get("explanation_scale") == "raw_margin_log_odds" for r in drivers):
+            fig.add_bar(x=[r["raw_shap"] for r in drivers], y=labels, orientation="h",
+                        marker_color="#2563eb", hovertext=[r["text"] for r in drivers])
+            return fig.update_layout(title="Model drivers · signed SHAP values",
+                                     xaxis_title="Model log-odds<br>(before calibration)",
+                                     yaxis={"automargin": True}, margin={"l": 12, "r": 12})
+        fig.add_bar(x=[r["evidence_weight"] for r in drivers], y=labels, orientation="h",
+                    marker_color="#2563eb", hovertext=[r["text"] for r in drivers])
+    return fig.update_layout(title="Relative evidence weight" if drivers else "No stored model drivers",
+                             xaxis={"title": "Evidence share", "tickformat": ".0%"},
+                             yaxis={"automargin": True}, margin={"l": 12, "r": 12})
+
+
+def alert_header(alert, summary=None, can_simulate=False):
+    component = alert.get("entity_type") == "component"
+    plan = alert.get("planning_context") or {}
+    order = alert.get("entity_type") == "order"
+    supplier = alert.get("driver_supplier_id") if component or order else alert.get("entity_id")
+    context = {"component_id": alert["entity_id"], "warehouse_id": alert.get("warehouse_id")} if component else {}
+    if order:
+        context = {"component_id": plan.get("component_id"), "warehouse_id": alert.get("warehouse_id")}
+    if supplier:
+        context["supplier_id"] = supplier
+    query = urlencode({k: v for k, v in context.items() if v})
+    options = alert.get("prescriptive_action_options", [])
+    baseline = next((o for o in options if o["action_type"] == "accept_risk"), {})
+    method = "14-day modeled stockout impact" if component else "historical supplier exposure"
+    if plan and not component:
+        method = "order material impact" if order else "14-day material exposure"
+    loss = alert.get("expected_loss")
+    dated = baseline.get("estimation_method") == METHOD
+    if dated:
+        basis = ("Dated receipts and demand determine shortage exposure. The stored 14-day probability "
+                 "weights lost margin and incremental downtime. Each intervention carries its own cost.")
+    elif baseline.get("estimation_method") == "stockout_margin_and_incremental_downtime_v2":
+        basis = ("Baseline loss combines lost margin and incremental line-stop cost. Air freight is charged separately "
+                 "on the expedite option. Confirm that the configured line-stop rate excludes lost margin.")
+    elif component and baseline:
+        basis = ("Historical cost assumptions combine lost margin, an expedite premium and a line-stop penalty. "
+                 "Check potential overlap before using this estimate to approve spending.")
+    elif plan.get("assumptions"):
+        basis = plan["assumptions"]
+    elif not component:
+        basis = "Supplier exposure is a usage- and unit-cost-based estimate with a ₹50,000 minimum."
+    else:
+        basis = "Cost assumptions unavailable for this alert."
+    units = plan.get("units_at_risk")
+    unit_label = f"{units:g}" if units is not None else "unknown"
+    return html.Div([
+        html.H3(f'{alert["entity_id"]} · {alert.get("warehouse_id") or "Supplier"} · Alert #{alert["alert_id"]}'),
+        html.P(summary, className="ops-notice") if summary else None,
+        html.P(f'{str(alert.get("as_of_date") or alert.get("created_at", ""))[:10]} · Supplier {supplier or "unavailable"} · '
+               f'{alert.get("new_level", "unknown")} risk · {alert.get("status", "unknown")} · {alert.get("assigned_owner") or "Unassigned"}'),
+        html.P("Shadow order warning · delivery notifications disabled") if alert.get("is_shadow") else None,
+        html.P(plan.get("assumptions")) if component and plan.get("assumptions") else None,
+        html.P(f'{alert.get("score", "unavailable")}% of required units lack a timely receipt' if order
+               else f'Risk score {alert.get("score", "unavailable")} / 100'),
+        html.Div([
+            html.P(f'Act by {plan.get("action_by") or "unknown"} · Units at risk {unit_label}'),
+            html.P("Purchase orders · " + (", ".join(plan.get("order_ids") or []) or "None recorded")),
+            html.Details([html.Summary("Evidence used for this case"),
+                          html.P(f'Observation date {plan.get("evidence_as_of") or "unknown"}'),
+                          html.P("Rule version " + plan["rule_version"]) if plan.get("rule_version") else None,
+                          html.P("Model version " + plan["model_version"]) if plan.get("model_version") else None,
+                          html.P("Source batches · " + (", ".join(plan.get("source_batches") or []) or "Unrecorded"))]),
+        ]) if plan else None,
+        html.P(f'{"Served" if dated else "Archived"} 14-day stockout probability {baseline["p_after"]:.1%} · Action baseline stored with alert '
+               f'#{alert["alert_id"]} for {str(alert.get("as_of_date") or alert.get("created_at") or "date unavailable")[:10]}')
+        if baseline.get("p_after") is not None else None,
+        html.P(f"{'Estimated loss' if component else 'Estimated material exposure' if plan else 'Estimated exposure'} "
+               f"({method})  {inr(loss) if loss is not None else 'unavailable'}"),
+        html.Details([html.Summary("Financial assumptions"), html.P(basis)]),
+        html.Nav([
+            html.A("Compare actions", href="#action-comparison"), html.A("Review evidence", href="#alert-evidence"),
+            html.A("Record a decision", href="#record-decision"), html.A("Decision history", href="#decision-history"),
+            dcc.Link("Inventory & demand", href="/app/inventory?" + query) if context.get("component_id") else None,
+            dcc.Link("Open Scenario Lab", href="/app/scenarios?" + query) if can_simulate else None,
+        ], className="planner-case-links", **{"aria-label": "Selected alert"}),
+    ], className="planner-panel planner-case")
+
+
+def counterfactual_details(cf):
+    if not cf:
+        return html.P("No counterfactual comparison available.")
+    scenarios = []
+    for s in cf.get("scenarios", []):
+        scenarios.append(html.Li([
+            html.Strong(s.get("intervention") or s.get("description")),
+            html.P(f'Modeled score {s["new_score"]:.1f} / 100 · {s.get("method", "unknown")} · '
+                   f'Features present {s.get("feature_completeness", 0):.0%} · Data {s.get("data_as_of") or "unavailable"}'),
+            html.P(f'Model {s.get("model_version") or "unavailable"} · Feasibility {s.get("feasibility", "unverified")}'),
+            html.P("Check " + ", ".join(s.get("constraints", []))),
+        ]))
+    return html.Details([html.Summary("What-if estimates using the current scoring method"),
+                         html.P("Historical alert evidence is shown above. These estimates are computed when you open the alert."),
+                         html.Ul(scenarios)])
+
+
+def order_evidence(observation):
+    if not observation:
+        return None
+    evidence = observation["evidence"]
+    needed = str(observation["need_by"])[:10]
+    lots = evidence["lots"].get(observation["order_id"], [])
+    return html.Div([
+        html.H4("Purchase-order evidence at issue"),
+        html.P(f'{evidence["on_hand"]:g} units on hand · {evidence["avg_daily_usage"]:g} units used per day'),
+        html.P(f'{observation["required_units"]} units needed by {needed}. '
+               f'{observation["units_at_risk"]} lacked a timely receipt.'),
+        html.Ul([html.Li(
+            f'{lot["shipment_id"] or "Undispatched balance"} · '
+            f'{lot["outstanding_units"] if lot["outstanding_units"] is not None else "Unknown"} units · '
+            f'{lot["promised_date"] or "No ETA"} ({lot["eta_status"]})') for lot in lots]),
+    ])
+
+
+def scenario_receipt_coverage(coverage):
+    if coverage is None:
+        detail = "Receipt coverage unavailable for this result."
+    else:
+        included = coverage["scheduled_records"]
+        omitted = coverage["omitted_records"]
+        if not included and not omitted:
+            detail = "No outstanding receipt records at the simulated stockpoints."
+        else:
+            detail = f"Scheduled records {included:,} · Omitted records {omitted:,} across the simulated stockpoints."
+            if omitted:
+                detail += (f' Known outstanding units omitted {coverage["known_omitted_units"]:,} · '
+                           f'Records with unknown quantity {coverage["unknown_quantity_records"]:,}. '
+                           "The simulation excludes receipts missing an arrival date or quantity.")
+    return html.P([html.Strong("Receipt coverage. "), detail], id="scenario-receipt-coverage")
+
+
+def scenario_table(result):
+    rows = result["comparison"]
+    columns = ("baseline", "disruption", "mitigation")
+    metrics = [
+        ("Highest stockpoint P(stockout), 30 days", "max_p_stockout_30d", lambda x: f"{x:.1%}"),
+        ("Expected shortage, 30 days (units)", "expected_units_short_30d", lambda x: f"{x:,.1f}"),
+        ("Expected shortage value, 30 days (INR)", "shortage_value_inr_30d", inr),
+    ]
+    return html.Div(html.Table([
+        html.Thead(html.Tr([html.Th("Measure"), *[html.Th(c.title()) for c in columns]])),
+        html.Tbody([html.Tr([html.Th(label), *[html.Td(fmt(rows[c][key])) for c in columns]]) for label, key, fmt in metrics]),
+    ], className="sp-decision-table"), style={"overflowX": "auto"})

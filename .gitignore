@@ -1,0 +1,30 @@
+.env
+__pycache__/
+*.pyc
+.venv/
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Data and Models
+data/raw/*
+!data/raw/.gitkeep
+models/artifacts/*
+!models/artifacts/.gitkeep
+scratch/*
+!scratch/.gitkeep
+
+# Builds and IDE
+dist/
+build/
+.ipynb_checkpoints/
+.idea/
+.vscode/
+*.log
+.test-deps/
+
+.audit-deps/
+
+data/erp/

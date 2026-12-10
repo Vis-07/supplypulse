@@ -1,0 +1,114 @@
+# Standalone single-company deployment. Configure an HTTPS gateway on the host.
+# No Adminer, MailHog, demo users or Airflow default accounts are included.
+name: supplypulse-production
+services:
+  postgres:
+    image: postgres:15@sha256:40e8c839f86c404f9bd1c456bb83f11b205f2cd95d753b34c2d074e89ecee786
+    environment:
+      POSTGRES_USER: supplypulse
+      POSTGRES_DB: supplypulse
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Supply a database secret}
+    volumes: ["pgdata:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U supplypulse"]
+      interval: 10s
+      retries: 10
+    restart: unless-stopped
+  migrate:
+    build: {context: ., dockerfile: docker/Dockerfile.app}
+    command: ["sh", "-c", "python -m supplypulse.db init && python scripts/provision_runtime_role.py"]
+    environment:
+      <<: &env
+        ENVIRONMENT: production
+        ERP_PILOT_WAREHOUSE: ${ERP_PILOT_WAREHOUSE:-}
+        ORDER_WARNING_BUYER: ${ORDER_WARNING_BUYER:-}
+        ALLOW_DEMO_AUTH: "false"
+        POSTGRES_HOST: postgres
+        POSTGRES_USER: supplypulse_runtime
+        POSTGRES_DB: supplypulse
+        POSTGRES_PASSWORD: ${POSTGRES_RUNTIME_PASSWORD:?Supply a separate runtime database secret}
+        API_TOKEN: ${API_TOKEN:?Supply a random signing secret}
+        PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:?Supply the external HTTPS URL}
+        READINESS_STRICT: "true"
+        ALERT_DELIVERY_ENABLED: ${ALERT_DELIVERY_ENABLED:-false}
+        ALERT_CHANNELS: ${ALERT_CHANNELS:-email}
+        DELIVERY_APPROVAL_REFERENCE: ${DELIVERY_APPROVAL_REFERENCE:-}
+        CRITICAL_ALERT_EMAIL: ${CRITICAL_ALERT_EMAIL:-}
+        SMTP_FROM: ${SMTP_FROM:-}
+        SLACK_WEBHOOK_URL: ${SLACK_WEBHOOK_URL:-}
+        SMTP_HOST: ${SMTP_HOST:-localhost}
+        SMTP_PORT: ${SMTP_PORT:-587}
+        SMTP_STARTTLS: "true"
+        SMTP_USERNAME: ${SMTP_USERNAME:-}
+        SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+        ALERT_RECIPIENT_EMAIL: ${ALERT_RECIPIENT_EMAIL:-}
+        OMP_NUM_THREADS: "2"
+      POSTGRES_USER: supplypulse
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Supply a migration database secret}
+      POSTGRES_RUNTIME_PASSWORD: ${POSTGRES_RUNTIME_PASSWORD:?Supply a separate runtime database secret}
+    depends_on:
+      postgres: {condition: service_healthy}
+  api:
+    build: {context: ., dockerfile: docker/Dockerfile.app}
+    environment: *env
+    ports: ["127.0.0.1:8000:8000"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health', timeout=4)"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    volumes: ["models:/app/data", "reports:/app/docs"]
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+    restart: unless-stopped
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+  dashboard:
+    build: {context: ., dockerfile: docker/Dockerfile.app}
+    environment:
+      <<: *env
+      API_BASE_URL: http://api:8000
+    command: ["gunicorn", "supplypulse.dashboard.app:server", "--bind", "0.0.0.0:8050", "--workers", "2", "--threads", "4", "--access-logfile", "-"]
+    ports: ["127.0.0.1:8050:8050"]
+    volumes: ["reports:/app/docs:ro"]
+    depends_on:
+      api: {condition: service_healthy}
+    restart: unless-stopped
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+  worker:
+    build: {context: ., dockerfile: docker/Dockerfile.app}
+    environment: *env
+    command: ["python", "-m", "supplypulse.jobs"]
+    volumes:
+      - models:/app/data
+      - reports:/app/docs
+      - ${ERP_DROP_DIR:?Supply an approved ERP drop directory}:/app/data/erp:ro
+      - ${CONTEXT_SNAPSHOT_DIR:-./data/raw}:/app/data/raw:ro
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+    restart: unless-stopped
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+  scheduler:
+    build: {context: ., dockerfile: docker/Dockerfile.app}
+    environment: *env
+    command: ["python", "-m", "supplypulse.scheduler"]
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+    restart: unless-stopped
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+  notifications:
+    build: {context: ., dockerfile: docker/Dockerfile.app}
+    environment: *env
+    command: ["python", "-m", "supplypulse.risk.outbox"]
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+    restart: unless-stopped
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+volumes:
+  pgdata:
+  models:
+  reports:

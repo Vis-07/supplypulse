@@ -1,0 +1,15 @@
+{
+  "database": "supplypulse_audit_restore_20261115",
+  "data_kind": "synthetic",
+  "ddl_denied": true,
+  "runtime_feature_publish_rows": 32400,
+  "scored_rows": {
+    "stockpoint": 205380,
+    "supplier": 25200,
+    "component": 105000,
+    "shipments": 513
+  },
+  "drift_status": "measured",
+  "calibration_status": "insufficient_matured_outcomes",
+  "model_version": "stockpoint-e7ae55552a7d99836d5e"
+}

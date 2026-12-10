@@ -1,0 +1,96 @@
+{
+  "run_date": "2026-12-06",
+  "started_at": "2026-12-06T01:14:27.086497+05:30",
+  "duration_seconds": 164.244,
+  "collected": 321,
+  "passed": 321,
+  "failed": 0,
+  "errors": 0,
+  "skipped": 0,
+  "warnings": 888,
+  "db_tests_required": true,
+  "scope": "Full repository pytest suite against the populated local synthetic database.",
+  "environment": {
+    "os": "Windows-11-10.0.26300-SP0",
+    "python": "3.14.6",
+    "pytest": "8.4.2",
+    "ruff": "0.17.3",
+    "database": "supplypulse_demo_planning",
+    "host": "127.0.0.1",
+    "port": 25483,
+    "postgresql_version": "18.6",
+    "scoring_provenance": {
+      "run_id": "5ee5cb20675d4f068be6c3077efc97f9",
+      "scored_at": "2026-12-06T01:15:57.141235+05:30",
+      "model_versions": {
+        "shipment": "shipment-lr-c50a60e1e0f5d548fe38",
+        "supplier": "supplier-xgb-2d07ca8ed833fcfc4343",
+        "stockpoint": "stockpoint-bedb0c6a5042a39e6b0f"
+      },
+      "scored_frame_fingerprints": {
+        "shipments": {
+          "rows": 514,
+          "sha256": "2c16d835e7e814742cdc949efffb771923dea79291eab1dcb8db28ad99e900d1"
+        },
+        "suppliers": {
+          "rows": 25200,
+          "sha256": "1cffdeedbf8950d6674e561d19d81804318907f4575cb44276505fc4859e1638"
+        },
+        "stockpoints": {
+          "rows": 205380,
+          "sha256": "f9e3322b08156f56897337abbdc49abadc45ec9accb8ea0837cdf764fefbb6a2"
+        }
+      },
+      "scoring_code_sha256": "f063f8ee278eece99f8271a1354d1fc30f1eed94a049feed3fadba8b1022e861",
+      "scope": "Most recent recorded synthetic operational scoring run in this verification database."
+    }
+  },
+  "source_digest": {
+    "sha256": "027444aa6cd601a6b0d7a223ff6984cdb244e254107a0af95285bdf83c527638",
+    "files": 206,
+    "path_patterns": [
+      "src/**/*.py",
+      "src/supplypulse/dashboard/assets/*",
+      "src/**/*.css",
+      "src/**/*.js",
+      "tests/**/*.py",
+      "sql/**/*.sql",
+      "scripts/*.py",
+      "migrations/**/*.py",
+      "dags/**/*.py",
+      "pyproject.toml",
+      "ruff.toml",
+      "alembic.ini",
+      "docker-compose*.yml",
+      "docker/Dockerfile.app"
+    ],
+    "method": "SHA-256 over sorted UTF-8 records: POSIX relative path, NUL, lowercase file SHA-256, LF."
+  },
+  "junit": {
+    "path": "docs/software_verification.junit.xml",
+    "sha256": "03cc0e93a43801c7e0b4bfb6b4b47e2dd66a5e42f0e320a0a133bf72d6fbdf57"
+  },
+  "quality_checks": {
+    "ruff_check_src_tests": "passed",
+    "compile_src_tests_scripts_migrations_dags": "passed"
+  },
+  "historical_model_evaluation": {
+    "report_date": "2026-11-11 11:11 UTC",
+    "summary_path": "docs/validation_summary.json",
+    "summary_sha256": "6baea5d90defab425b0db73b8e1abd8256e2653467524804838e973ff36185a9",
+    "model_version": null,
+    "dataset_fingerprint": null,
+    "git_commit": null,
+    "scope": "Historical synthetic ERP holdouts, public Olist/DataCo benchmarks and PortWatch event studies.",
+    "provenance_note": "The historical summary did not record exact training inputs or a bundle version.",
+    "separately_dated_candidates": [
+      {
+        "model_version": "cb76012b51fba4e23ad17de1ad13c3047232414cade73d31273bf30f17c1c2c7",
+        "training_id": "dd4b24690fd94f4cb6cb2fb6b8fa20e0",
+        "data_kind": "synthetic",
+        "training_code_sha256": "421a9ec14a644e58b79859e3cf129df12ab14572d8c0294e159455fb7b20395c",
+        "created_at": "2026-11-14T17:48:07.213084+00:00"
+      }
+    ]
+  }
+}

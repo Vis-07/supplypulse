@@ -1,0 +1,29 @@
+{
+  "checked_utc": "2026-11-28T15:22:14.290277+00:00",
+  "database": "supplypulse_demo_jury_20261128",
+  "postgresql_version": "15.19 (Debian 15.19-1.pgdg13+2)",
+  "provisioner": "scripts/provision_runtime_role.py",
+  "provisioner_sha256": "2aff6ff0b0257482d5f29f6e89e8d76d999010578633bc5c75b583a69bda2b2e",
+  "table": "serving.audit_log",
+  "method": "Ran the shipped provisioner in a rollback-only PostgreSQL transaction, switched to its fresh isolated role, and executed each table operation under that role.",
+  "effective_privileges": {
+    "SELECT": true,
+    "INSERT": true,
+    "UPDATE": false,
+    "DELETE": false,
+    "TRUNCATE": false
+  },
+  "executed_operations": {
+    "SELECT": "allowed",
+    "INSERT": "allowed",
+    "UPDATE": "denied (SQLSTATE 42501)",
+    "DELETE": "denied (SQLSTATE 42501)",
+    "TRUNCATE": "denied (SQLSTATE 42501)"
+  },
+  "rollback_verified": {
+    "test_role_absent": true,
+    "test_record_absent": true,
+    "audit_sequence_used": false
+  },
+  "scope": "Application role on this database. Database ownership, superuser privileges, retention and backups have separate controls."
+}

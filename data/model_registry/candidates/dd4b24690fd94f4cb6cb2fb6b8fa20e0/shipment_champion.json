@@ -1,0 +1,10 @@
+{
+  "champion": "xgboost",
+  "selected_on": "validation_pr_auc",
+  "val_lr_pr_auc": 0.7946,
+  "val_xgb_pr_auc": 0.7951,
+  "lr_pr_auc": 0.8799,
+  "xgb_pr_auc": 0.8638,
+  "lr_roc_auc": 0.7888,
+  "xgb_roc_auc": 0.777
+}

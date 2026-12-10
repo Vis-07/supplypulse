@@ -1,0 +1,134 @@
+name: SupplyPulse CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+    branches: [main, master]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:15-alpine
+        env:
+          POSTGRES_USER: supplypulse
+          POSTGRES_PASSWORD: supplypulse
+          POSTGRES_DB: supplypulse
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: "pip"
+
+      - name: Install System Dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libpq-dev
+
+      - name: Install Python Dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements-linux-py311.lock
+          pip install --no-deps -e .
+          pip install pytest==8.4.2 pytest-cov==7.1.0 ruff httpx
+
+      - name: Code Quality & Linting (Ruff)
+        run: |
+          ruff check src/ tests/
+
+      - name: Initialize Database Schema
+        env:
+          POSTGRES_HOST: localhost
+          POSTGRES_PORT: 5432
+          POSTGRES_USER: supplypulse
+          POSTGRES_PASSWORD: supplypulse
+          POSTGRES_DB: supplypulse
+          DATABASE_URL: postgresql://supplypulse:supplypulse@localhost:5432/supplypulse
+        run: |
+          python -m supplypulse.db init
+
+      - name: Populate Small Pipeline Data
+        env:
+          POSTGRES_HOST: localhost
+          POSTGRES_PORT: 5432
+          POSTGRES_USER: supplypulse
+          POSTGRES_PASSWORD: supplypulse
+          POSTGRES_DB: supplypulse
+          DATABASE_URL: postgresql://supplypulse:supplypulse@localhost:5432/supplypulse
+        run: |
+          python -m supplypulse.pipeline run --all --small
+          python -c "
+          from sqlalchemy import text
+          from supplypulse.db import get_engine
+          eng = get_engine()
+          with eng.connect() as c:
+              for tbl in ['dwh.dim_supplier', 'dwh.fact_orders', 'dwh.fact_shipments', 'dwh.fact_inventory_daily', 'dwh.fact_demand_daily', 'serving.alerts']:
+                  n = c.execute(text(f'SELECT count(*) FROM {tbl}')).scalar()
+                  print(f'{tbl}: {n}')
+                  assert n > 0, f'Expected non-zero rows in {tbl}'
+          "
+
+      - name: Execute Full Pytest Suite with Coverage
+        env:
+          SUPPLYPULSE_REQUIRE_DB_TESTS: "true"
+          POSTGRES_HOST: localhost
+          POSTGRES_PORT: 5432
+          POSTGRES_USER: supplypulse
+          POSTGRES_PASSWORD: supplypulse
+          POSTGRES_DB: supplypulse
+          DATABASE_URL: postgresql://supplypulse:supplypulse@localhost:5432/supplypulse
+          PYTHONPATH: src
+        run: |
+          pytest --cov=src/supplypulse --cov-report=term-missing --cov-report=xml --cov-fail-under=55
+
+
+      - name: Critical notification and action coverage
+        env:
+          SUPPLYPULSE_REQUIRE_DB_TESTS: "true"
+          POSTGRES_HOST: localhost
+          POSTGRES_PORT: 5432
+          POSTGRES_USER: supplypulse
+          POSTGRES_PASSWORD: supplypulse
+          POSTGRES_DB: supplypulse
+          PYTHONPATH: src
+        run: |
+          pytest tests/test_security_outbox_integration.py tests/test_second_audit.py tests/test_readiness_hardening.py --cov=supplypulse.risk.outbox --cov=supplypulse.api.actions --cov-report=term-missing --cov-fail-under=85
+
+  dependency-audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install isolated audit tools
+        run: pip install pip-audit==2.10.1 cyclonedx-bom==8.0.1 detect-secrets==1.5.0
+      - name: Offline secret scan
+        run: python scripts/check_secrets.py
+      - name: Audit pinned Linux dependencies
+        run: python -m pip_audit -r requirements-linux-py311.lock --no-deps --disable-pip --format json --output dependency-audit.json
+      - name: Generate dependency SBOM
+        if: always()
+        run: python -m cyclonedx_py requirements requirements-linux-py311.lock --of JSON --output-file linux-sbom.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: linux-dependency-evidence
+          path: |
+            dependency-audit.json
+            linux-sbom.json

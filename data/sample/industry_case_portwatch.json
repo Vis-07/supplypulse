@@ -1,0 +1,20 @@
+{
+  "source": "IMF PortWatch",
+  "dataset": "Daily Chokepoints Data",
+  "source_url": "https://services9.arcgis.com/weJ1QsnbMYJlCHdG/arcgis/rest/services/Daily_Chokepoints_Data/FeatureServer/0",
+  "source_file": "data/raw/IMF_PortWatch/Daily_Chokepoints_Data.csv",
+  "source_sha256": "7b56fbaffba58c16ef0ff6e6024846438647e7d15861911f9c67932116f4d439",
+  "source_export_modified_utc": "2026-10-31T18:43:26.206783+00:00",
+  "original_publication_at": null,
+  "available_date": "2026-10-31",
+  "availability_basis": "Replay cutoff is the end of the day of the archived file's local modification time (UTC). Original publication time is unknown.",
+  "port_or_chokepoint_id": "chokepoint1",
+  "name": "Suez Canal",
+  "record_date": "2026-10-25",
+  "transit_calls": 46,
+  "field": "n_total",
+  "unit": "vessel transits per day",
+  "trailing_7d_total": 289,
+  "preceding_90d_total": 3742,
+  "pct_vs_baseline": -0.7
+}

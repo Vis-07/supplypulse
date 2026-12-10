@@ -1,0 +1,28 @@
+# Ruff linter configuration for SupplyPulse
+target-version = "py310"
+line-length = 130
+indent-width = 4
+extend-exclude = [".audit-deps", ".test-deps", "scratch", "dist"]
+
+[lint]
+select = [
+    "E",    # pycodestyle errors
+    "W",    # pycodestyle warnings
+    "F",    # pyflakes
+    "I",    # isort
+    "B",    # flake8-bugbear
+    "UP",   # pyupgrade
+]
+ignore = [
+    "E501", # line too long (handled by formatter)
+    "B008", # function call in argument defaults (standard pattern in FastAPI)
+    "B905", # zip without strict
+]
+
+[lint.isort]
+known-first-party = ["supplypulse"]
+
+[format]
+quote-style = "double"
+indent-style = "space"
+

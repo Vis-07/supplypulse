@@ -1,0 +1,110 @@
+"""Human-owned mitigation lifecycle and notification delivery receipts."""
+from contextlib import closing
+from datetime import date
+from typing import Literal
+
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel, Field
+
+from supplypulse.auth import get_permissions_for_role
+from supplypulse.db import get_connection
+
+
+class PlannerReview(BaseModel):
+    outcome: Literal["confirmed_risk", "duplicate", "no_action_needed", "data_issue"]
+    note: str | None = Field(None, max_length=2000)
+
+
+class ActionUpdate(BaseModel):
+    state: Literal["assigned", "executing", "verified_complete", "cancelled"]
+    owner: str | None = Field(None, min_length=1, max_length=120)
+    due_date: date | None = None
+    workflow_reference: str | None = Field(None, min_length=1, max_length=200)
+    observed_result: str | None = Field(None, min_length=1, max_length=2000)
+    realized_savings: float | None = Field(None, allow_inf_nan=False)
+    confirm: bool
+
+
+TRANSITIONS = {"approved": ("assigned", "cancelled"), "assigned": ("executing", "cancelled"),
+               "executing": ("verified_complete", "cancelled")}
+
+
+def build_router(require_permission, get_alert, audit):
+    router = APIRouter()
+
+    @router.get("/alerts/{alert_id}/action")
+    def action(alert_id: int, user=Depends(require_permission("alerts.read"))):
+        get_alert(alert_id)
+        conn = get_connection()
+        try:
+            with conn.cursor() as cur:
+                cur.execute("SELECT * FROM serving.mitigation_actions WHERE alert_id=%s", (alert_id,))
+                row = cur.fetchone()
+                current = dict(zip([d[0] for d in cur.description], row)) if row else {"state": "proposed", "alert_id": alert_id}
+                allowed = TRANSITIONS.get(current["state"], ()) if "alerts.acknowledge" in get_permissions_for_role(user.role) else ()
+                current["next_states"] = [state for state in allowed if state != "verified_complete" or user.role in ("manager", "admin")]
+                return current
+        finally:
+            conn.close()
+
+    @router.put("/alerts/{alert_id}/review")
+    def review(alert_id: int, body: PlannerReview, user=Depends(require_permission("alerts.acknowledge"))):
+        with closing(get_connection()) as conn, conn, conn.cursor() as cur:
+            cur.execute("SELECT review_outcome FROM serving.alerts WHERE alert_id=%s FOR UPDATE", (alert_id,))
+            row = cur.fetchone()
+            if row is None:
+                raise HTTPException(404, "Alert not found")
+            cur.execute("UPDATE serving.alerts SET review_outcome=%s WHERE alert_id=%s", (body.outcome, alert_id))
+            audit(cur, user.user, "planner_review", alert_id,
+                  {"previous": row[0], "outcome": body.outcome, "note": body.note, "role": user.role})
+        return {"alert_id": alert_id, "review_outcome": body.outcome}
+
+    @router.patch("/alerts/{alert_id}/action")
+    def update(alert_id: int, body: ActionUpdate, user=Depends(require_permission("alerts.acknowledge"))):
+        if not body.confirm:
+            raise HTTPException(400, "Explicit confirmation is required")
+        if body.state == "verified_complete" and user.role not in ("manager", "admin"):
+            raise HTTPException(403, "Manager verification is required")
+        if body.realized_savings is not None and body.state != "verified_complete":
+            raise HTTPException(422, "Realized savings require a verified outcome")
+        get_alert(alert_id)
+        conn = get_connection()
+        try:
+            with conn.cursor() as cur:
+                cur.execute("SELECT * FROM serving.mitigation_actions WHERE alert_id=%s FOR UPDATE", (alert_id,))
+                row = cur.fetchone()
+                if not row:
+                    raise HTTPException(409, "Manager approval is required before assignment")
+                previous = dict(zip([d[0] for d in cur.description], row))
+                if body.state not in TRANSITIONS.get(previous["state"], set()):
+                    raise HTTPException(409, "Invalid action state transition")
+                merged = {**previous, **body.model_dump(exclude_none=True)}
+                required = {"assigned": ("owner", "due_date"), "executing": ("workflow_reference",),
+                            "verified_complete": ("observed_result",)}.get(body.state, ())
+                if any(not merged.get(k) for k in required):
+                    raise HTTPException(422, "Missing required action details: " + ", ".join(required))
+                cur.execute("""UPDATE serving.mitigation_actions SET state=%(state)s,owner=%(owner)s,
+                    due_date=%(due_date)s,workflow_reference=%(workflow_reference)s,observed_result=%(observed_result)s,
+                    realized_savings=%(realized_savings)s,updated_at=now() WHERE alert_id=%(alert_id)s""", merged)
+                if merged.get("owner"):
+                    cur.execute("UPDATE serving.alerts SET assigned_owner=%s WHERE alert_id=%s", (merged["owner"], alert_id))
+                audit(cur, user.user, "mitigation_" + body.state, alert_id,
+                      {"from": previous["state"], **body.model_dump(mode="json"), "role": user.role})
+            conn.commit()
+            return {"alert_id": alert_id, "state": body.state, "executed_by_system": False}
+        finally:
+            conn.close()
+
+    @router.get("/alerts/{alert_id}/deliveries")
+    def deliveries(alert_id: int, user=Depends(require_permission("alerts.read"))):
+        get_alert(alert_id)
+        conn = get_connection()
+        try:
+            with conn.cursor() as cur:
+                cur.execute("SELECT notification_id,channel,status,attempts,next_retry_at,delivered_at "
+                            "FROM serving.notification_outbox WHERE alert_id=%s", (alert_id,))
+                return {"deliveries": [dict(zip([d[0] for d in cur.description], row)) for row in cur.fetchall()]}
+        finally:
+            conn.close()
+
+    return router

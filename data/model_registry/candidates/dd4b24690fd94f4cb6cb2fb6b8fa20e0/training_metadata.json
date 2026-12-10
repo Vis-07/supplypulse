@@ -1,0 +1,7 @@
+{
+  "training_id": "dd4b24690fd94f4cb6cb2fb6b8fa20e0",
+  "created_at": "2026-11-14T17:48:07.213084+00:00",
+  "data_kind": "synthetic",
+  "source_reference": "Existing local synthetic ERP benchmark; not sponsor validation",
+  "code_sha256": "421a9ec14a644e58b79859e3cf129df12ab14572d8c0294e159455fb7b20395c"
+}

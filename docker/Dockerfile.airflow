@@ -1,0 +1,23 @@
+# Custom Airflow image with SupplyPulse isolated in a dedicated virtualenv so
+# Apache Airflow 2.8.1's SQLAlchemy 1.4 dependency constraints stay untouched.
+FROM apache/airflow:2.8.1-python3.11
+
+USER airflow
+
+WORKDIR /opt/airflow/app
+COPY --chown=airflow:root pyproject.toml ./
+COPY --chown=airflow:root src ./src
+COPY --chown=airflow:root sql ./sql
+
+# Install SupplyPulse inside a writable venv under /opt/airflow and verify both Python environments.
+# Base Airflow image sets PIP_USER=true, so unset/override PIP_USER when installing inside the venv.
+RUN PIP_USER=false python -m venv /opt/airflow/supplypulse-venv && \
+    PIP_USER=false /opt/airflow/supplypulse-venv/bin/pip install --no-cache-dir --upgrade pip && \
+    PIP_USER=false /opt/airflow/supplypulse-venv/bin/pip install --no-cache-dir -e . && \
+    /opt/airflow/supplypulse-venv/bin/pip check && \
+    pip check
+
+WORKDIR /opt/airflow
+ENV SUPPLYPULSE_PYTHON="/opt/airflow/supplypulse-venv/bin/python"
+ENV PYTHONPATH="/opt/airflow/app/src"
+

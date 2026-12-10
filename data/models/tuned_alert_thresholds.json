@@ -1,0 +1,8 @@
+{
+  "supplier_alert_raise_score": 48,
+  "supplier_alert_clear_score": 34,
+  "supplier_alert_persistence_days": 3,
+  "supplier_alert_cooldown_days": 10,
+  "supplier_alert_min_signals": 2,
+  "expected_cost_inr": 171500.0
+}

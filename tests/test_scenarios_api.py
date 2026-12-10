@@ -1,0 +1,68 @@
+import pytest
+
+pytestmark = pytest.mark.usefixtures("db_ready")
+
+
+@pytest.fixture(scope="module")
+def client():
+    from fastapi.testclient import TestClient
+
+    from supplypulse.api.main import app
+    return TestClient(app)
+
+
+@pytest.fixture(scope="module")
+def sd():
+    from supplypulse.risk.scenarios import ScenarioData
+    return ScenarioData()
+
+
+def test_delay_never_reduces_risk(sd):
+    from supplypulse.risk.scenarios import Params, run_scenario
+    r = run_scenario(Params(scope="supplier", supplier_id=sd.orders.supplier_id.iloc[0], delay_days=14, n_sims=300), sd)
+    for s in r["stockpoints"]:
+        assert s["after_p_stockout_30d"] >= s["before_p_stockout_30d"] - 0.05
+        assert s["after_units_short"] >= s["before_units_short"] - 1e-6
+
+
+def test_bridging_order_helps(sd):
+    from supplypulse.risk.scenarios import Params, run_scenario
+    sid = sd.orders.supplier_id.iloc[0]
+    bad = run_scenario(Params(scope="supplier", supplier_id=sid, delay_days=14, n_sims=300), sd)["summary"]["extra_units_short"]
+    fix = run_scenario(Params(scope="supplier", supplier_id=sid, delay_days=14, bridge_days=14, bridge_lead_days=8, n_sims=300), sd)["summary"]["extra_units_short"]
+    assert fix <= bad
+
+
+def test_monte_carlo_is_reproducible_and_a_probability(sd):
+    from supplypulse.risk.scenarios import Params, simulate_mc
+    cid, wid = sd.inv.index[0]
+    a = simulate_mc(sd, cid, wid, Params(scope="component", component_id=cid, n_sims=400))
+    b = simulate_mc(sd, cid, wid, Params(scope="component", component_id=cid, n_sims=400))
+    assert a == b and 0 <= a["p_stockout_30d"] <= 1 and a["p_stockout_14d"] <= a["p_stockout_30d"]
+
+
+def test_api_read_endpoints(client):
+    sid = client.get("/v1/suppliers?limit=1").json()["suppliers"][0]["supplier_id"]
+    for path in ["/health", "/v1/overview", f"/v1/suppliers/{sid}", f"/v1/leadtime/{sid}", "/v1/components?limit=3", "/v1/alerts?limit=3",
+                 "/v1/graph/dependencies", f"/v1/graph/blast-radius/{sid}", "/v1/dq/status", "/v1/models", "/v1/validation", "/v1/orders/analytics"]:
+        assert client.get(path).status_code == 200, path
+    assert client.get("/v1/suppliers/NOPE").status_code == 404
+    # Duplicate unversioned API root routes must be removed (only /health and /version remain at root)
+    assert client.get("/overview").status_code == 404
+
+
+def test_every_open_alert_has_evidence_and_an_action(client):
+    for a in client.get("/v1/alerts?status=open&limit=5").json()["alerts"]:
+        e = client.get(f"/v1/alerts/{a['alert_id']}/evidence").json()
+        assert a["recommended_action"] and e["summary"] and len(e["events"]) >= 2
+
+
+def test_human_in_the_loop_requires_confirmation(client):
+    aid = client.get("/v1/alerts?status=open&limit=1").json()["alerts"][0]["alert_id"]
+    assert client.post(f"/v1/alerts/{aid}/acknowledge", json={"user": "tester", "confirm": False}).status_code == 400
+    assert client.post(f"/v1/alerts/{aid}/approve-action", json={"user": "tester", "confirm": True, "decision": "approve"}).json()["executed_by_system"] is False
+
+
+def test_simulate_input_validation(client):
+    assert client.post("/v1/simulate", json={"scope": "supplier"}).status_code == 422
+    assert client.post("/v1/simulate", json={"scope": "supplier", "supplier_id": "S001", "delay_days": 500}).status_code == 422

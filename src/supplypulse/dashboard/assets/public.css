@@ -1,0 +1,142 @@
+/* Public product and account pages */
+.pub-site {
+  --ink: #102b33;
+  --jade: #00775e;
+  --mint: #b8ebd8;
+  --amber: #e5b45c;
+  --muted: #496168;
+  --edge: #d9e3e0;
+  background: #fff;
+  color: var(--ink);
+  min-height: 100vh;
+  font-family: "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+}
+.pub-wrap { width: min(1360px, calc(100% - clamp(32px, 8vw, 128px))); margin-inline: auto; }
+.pub-site :is(h1,h2,h3,p,dl,dd,ol) { margin: 0; }
+.pub-site a:focus-visible, .pub-site button:focus-visible, .pub-site summary:focus-visible {
+  outline: 3px solid #db9d30; outline-offset: 3px;
+}
+.pub-header { background: #fff; border-bottom: 1px solid var(--edge); }
+.pub-header-row,.pub-footer-row { min-height: 78px; display: flex; align-items: center; justify-content: space-between; gap: 24px; }
+.pub-brand { display: inline-flex; align-items: center; gap: 10px; color: var(--ink); font-size: 24px; font-weight: 750; letter-spacing: -.055em; }
+.pub-mark { width: 35px; height: 35px; display: block; }
+.pub-nav,.pub-account,.pub-footer nav { display: flex; align-items: center; gap: clamp(16px, 2.5vw, 38px); font-size: 14px; font-weight: 600; }
+.pub-nav { margin-left: auto; margin-right: clamp(20px,5vw,75px); color: var(--muted); }
+.pub-site :is(.pub-nav,.pub-footer,.pub-form-links) a:hover,.pub-signin:hover,.pub-link-button:hover,.pub-form-note a:hover { text-decoration: underline; text-underline-offset: 4px; }
+.pub-button { display: inline-flex; align-items: center; justify-content: center; gap: 18px; min-height: 42px;
+  padding: 9px 18px; border-radius: 7px; border: 1px solid transparent; font-family: inherit; font-size: 14px; font-weight: 650; line-height: 1.3; cursor: pointer; }
+.pub-primary { background: var(--jade); color: #fff; }
+.pub-primary:hover { background: #005e4e; }
+.pub-secondary { background: #fff; border-color: var(--edge); color: var(--jade); }
+.pub-secondary:hover { background: #eff7f3; }
+.pub-light { color: #0a352d; background: var(--mint); }
+.pub-light:hover { background: #d9f8e9; }
+.pub-hero { margin-top: 23px; min-height: clamp(447px, 40vw, 590px); position: relative; overflow: hidden;
+  border-radius: 16px; isolation: isolate; display: flex; align-items: center; color: #fff; background: var(--ink); }
+.pub-hero:before,.pub-auth-image:before { content: ""; position: absolute; inset: 0; z-index: -1;
+  background: linear-gradient(90deg, rgba(5,26,33,.97) 0%, rgba(6,29,36,.89) 26%, rgba(6,29,36,.43) 55%, rgba(6,25,30,.1) 100%),
+  url("/assets/port-terminal.webp") center 52% / cover no-repeat; }
+.pub-hero-copy { z-index: 1; width: 65%; padding: clamp(30px, 5.5vw, 86px); }
+.pub-kicker { font-size: 12px; line-height: 1.4; font-weight: 650; letter-spacing: .12em; text-transform: uppercase; color: #c9eddf; }
+.pub-hero h1, .pub-auth-image h2 { margin: 20px 0; font-weight: 530; line-height: 1.01; letter-spacing: -.06em; color: #fff; }
+.pub-hero h1 { font-size: clamp(52px, 5.8vw, 88px); }
+.pub-hero h1 em,.pub-auth-image h2 em { font-family: Georgia,"Times New Roman",serif; color: #bcf0da; font-weight: 400; letter-spacing: -.06em; }
+.pub-site .pub-intro { font-size: clamp(16px,1.25vw,19px); color: #e6eeed; line-height: 1.6; max-width: 460px; }
+.pub-hero-actions { display: flex; align-items: center; gap: 24px; margin-top: 28px; flex-wrap: wrap; }
+.pub-hero-actions .pub-button { min-height: 47px; }
+.pub-text-link { color: #fff; font-size: 14px; font-weight: 600; padding-block: 8px; }
+.pub-text-link:hover { text-decoration: underline; }
+.pub-brief { position: absolute; right: clamp(20px,3.3vw,58px); bottom: clamp(20px,3.3vw,58px); padding: 18px 22px;
+  background: #f7fbf9f2; border: 1px solid #fff; border-radius: 10px; box-shadow: 0 8px 32px #00161733; color: var(--ink); }
+.pub-brief .pub-brief-date { font: 600 11px/1.5 Consolas,monospace; color: #526966; letter-spacing: .04em; }
+.pub-brief-date:before { content: ""; display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: #b87919; margin-right: 7px; }
+.pub-brief h2 { margin: 4px 0 14px; font-size: 20px; letter-spacing: -.035em; }
+.pub-brief dl { display: flex; gap: 25px; padding-top: 11px; border-top: 1px solid #cbd8d3; }
+.pub-brief dt { color: #465c61; font-size: 12px; }
+.pub-brief dd { font-size: 24px; line-height: 1.4; font-weight: 650; letter-spacing: -.045em; }
+.pub-brief small { font-size: 13px; font-weight: 500; letter-spacing: 0; }
+.pub-section { padding-block: clamp(44px,6vw,85px); scroll-margin-top: 18px; }
+.pub-section h2 { font-weight: 600; font-size: clamp(32px,3.5vw,48px); line-height: 1.12; letter-spacing: -.055em; }
+.pub-section h2 + p { margin-top: 12px; max-width: 740px; }
+.pub-section p { color: var(--muted); font-size: 15px; line-height: 1.6; }
+.pub-capabilities,.pub-results,.pub-pipeline { display: grid; gap: 0 34px; margin-top: 34px; }
+.pub-capabilities { grid-template-columns: repeat(3,minmax(0,1fr)); }
+.pub-capabilities article,.pub-results article { padding: 18px 0 24px; border-top: 1px solid var(--edge); }
+.pub-capabilities h3,.pub-process h3 { font-size: 20px; font-weight: 640; line-height: 1.3; letter-spacing: -.03em; margin-bottom: 7px; }
+.pub-process { background: #edf5f1; }
+.pub-site .pub-pipeline { grid-template-columns: repeat(4,minmax(0,1fr)); padding: 0; list-style: none; }
+.pub-pipeline li { border-top: 2px solid #8abca8; padding-top: 16px; }
+.pub-results { grid-template-columns: repeat(4,minmax(0,1fr)); }
+.pub-results h3 { color: var(--muted); font-weight: 650; font-size: 14px; }
+.pub-results strong { display: block; color: var(--jade); font-size: clamp(24px,2.4vw,38px); font-weight: 620;
+  line-height: 1.24; letter-spacing: -.055em; margin: 8px 0; font-variant-numeric: tabular-nums; }
+.pub-footer { background: #f7faf8; border-top: 1px solid var(--edge); }
+.pub-footer-row { padding-block: 18px; }
+.pub-footer nav { color: var(--muted); flex-wrap: wrap; }
+.pub-auth-layout { min-height: calc(100vh - 158px); display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1.1fr); gap: clamp(36px,6vw,95px);
+  align-items: center; padding-block: clamp(24px, 4vw, 56px); }
+.pub-auth-image { align-self: stretch; position: relative; isolation: isolate; background: var(--ink); border-radius: 15px;
+  overflow: hidden; min-height: 465px; padding: clamp(30px,3.5vw,52px); display: flex; align-items: end; }
+.pub-auth-image:before { background: linear-gradient(0deg,rgba(5,28,35,.98),rgba(5,28,35,.6) 30%,rgba(0,0,0,0) 73%),
+  url("/assets/port-terminal.webp") 68% 50% / cover no-repeat; }
+.pub-auth-image h2 { font-size: clamp(46px,4.5vw,64px); margin-bottom: 0; }
+.pub-form { width: min(100%, 480px); padding: 24px 0; color: var(--ink); }
+.pub-form h1 { margin: 0 0 9px; font-size: clamp(31px,3vw,43px); line-height: 1.08; font-weight: 620; letter-spacing: -.055em; }
+.pub-form .pub-form-intro { margin: 0 0 25px; font-size: 15px; line-height: 1.55; color: var(--muted); }
+.pub-field { min-width: 0; margin-bottom: 15px; }
+.pub-field label { display: block; font-size: 13px; font-weight: 650; color: var(--ink); margin: 0 0 6px; }
+.pub-input { width: 100%; min-height: 44px; padding: 10px 12px; border: 1px solid #b9cac6; color: var(--ink); background: #fff;
+  font: inherit; font-size: 15px; border-radius: 6px; }
+.pub-input:focus { outline: 2px solid var(--jade); outline-offset: 1px; }
+.pub-input::placeholder { color: #677d80; }
+.pub-field textarea.pub-input { min-height: 78px; resize: vertical; }
+.pub-form-pair { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px; }
+.pub-submit { width: 100%; min-height: 46px; }
+.pub-feedback:empty { display: none; }
+.pub-feedback { margin-top: 12px; }
+.pub-form-links { margin-top: 18px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
+.pub-form-links a,.pub-form-note a,.pub-link-button { color: var(--jade); font-weight: 650; font-size: 13px; }
+.pub-link-button { background: none; padding: 0; font-family: inherit; border: 0; cursor: pointer; }
+.pub-form-note { border-top: 1px solid var(--edge); padding-top: 16px; margin-top: 18px; color: var(--muted); font-size: 13px; }
+.pub-recovery { background: #f2f7f4; border: 1px solid var(--edge); border-radius: 7px; margin-top: 16px; padding: 18px; }
+.pub-recovery h2 { font-size: 19px; margin: 0 0 14px; }
+.pub-recovery .pub-secondary { margin-bottom: 12px; }
+.pub-demo { margin-top: 18px; border: 1px solid var(--edge); border-radius: 7px; background: #f8faf9; }
+.pub-demo summary { cursor: pointer; color: var(--ink); padding: 12px 14px; font-weight: 600; font-size: 13px; }
+.pub-accounts-table { max-width: 100%; overflow-x: auto; padding: 0 10px 8px; }
+.pub-demo table { border-collapse: collapse; text-align: left; font-size: 12px; white-space: nowrap; }
+.pub-demo :is(td,th) { border-top: 1px solid var(--edge); padding: 7px 6px; }
+.pub-demo td + td { font-family: Consolas,monospace; }
+@media (max-width: 900px) {
+  .pub-nav { gap: 14px; margin-right: 8px; }
+  .pub-capabilities,.pub-results,.pub-site .pub-pipeline { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px 22px; }
+  .pub-hero-copy { padding: 38px; width: 62%; }
+  .pub-brief { right: 18px; bottom: 18px; padding: 13px 16px; }
+}
+@media (max-width: 720px) {
+  .pub-nav { display: none; }
+  .pub-header-row { min-height: 68px; }
+  .pub-wrap { width: calc(100% - 32px); }
+  .pub-hero { min-height: 0; align-items: flex-start; flex-direction: column; margin-top: 14px; border-radius: 12px; padding: 32px 24px 22px; }
+  .pub-hero:before { background: linear-gradient(90deg,#081f27ed,#081f2775),url("/assets/port-terminal.webp") 61% center / cover no-repeat; }
+  .pub-hero-copy { min-width: 0; width: 100%; padding: 0; }
+  .pub-hero h1 { font-size: clamp(44px,9.5vw,66px); }
+  .pub-brief { position: relative; inset: auto; margin-top: 32px; }
+  .pub-brief h2 { font-size: 17px; }
+  .pub-brief dd { font-size: 20px; }
+  .pub-auth-layout { display: block; padding: 0 0 20px; width: min(100% - 36px,525px); }
+  .pub-auth-image { display: none; }
+  .pub-form { width: 100%; padding: 38px 0; }
+  .pub-footer-row { align-items: flex-start; flex-wrap: wrap; }
+}
+@media (max-width: 460px) {
+  .pub-brand { font-size: 20px; gap: 6px; }
+  .pub-mark { width: 30px; height: 30px; }
+  .pub-header-row,.pub-account { gap: 12px; }
+  .pub-account .pub-button { padding: 8px 11px; font-size: 12px; }
+  .pub-signin { font-size: 13px; }
+  .pub-hero { padding-inline: 18px; }
+  .pub-hero-actions { gap: 12px; }
+  .pub-capabilities,.pub-results,.pub-site .pub-pipeline { grid-template-columns: minmax(0,1fr); }
+  .pub-form-pair { grid-template-columns: 1fr; gap: 0; }
+}

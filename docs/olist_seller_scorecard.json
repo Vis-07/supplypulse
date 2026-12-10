@@ -1,0 +1,32 @@
+{
+  "dataset": "Olist Brazilian E-Commerce Dataset (Real Logistics)",
+  "total_sellers_evaluated": 1742,
+  "risk_level_distribution": {
+    "low": {
+      "count": 1277,
+      "share_pct": 73.3,
+      "avg_late_rate": 5.5
+    },
+    "medium": {
+      "count": 340,
+      "share_pct": 19.5,
+      "avg_late_rate": 5.9
+    },
+    "high": {
+      "count": 114,
+      "share_pct": 6.5,
+      "avg_late_rate": 17.5
+    },
+    "critical": {
+      "count": 11,
+      "share_pct": 0.6,
+      "avg_late_rate": 48.0
+    }
+  },
+  "monotonicity_check": true,
+  "low_avg_late_rate_pct": 5.5,
+  "critical_avg_late_rate_pct": 48.0,
+  "source": "packaged_summary",
+  "recorded_at": "2026-12-06",
+  "unit": "distinct single-seller delivery compared by calendar date"
+}

@@ -1,0 +1,9 @@
+{
+  "data_kind": "synthetic",
+  "source": "SupplyPulse authored acceptance fixture; not company operational data",
+  "suppliers": [{"supplier_id": "AUDIT_S1", "supplier_name": "Synthetic component supplier", "country_iso3": "IND"}],
+  "orders": [{"order_id": "AUDIT_PO1", "supplier_id": "AUDIT_S1", "component_id": "AUDIT_C1", "warehouse_id": "AUDIT_W1", "po_date": "2026-11-01", "promised_date": "2026-11-10", "qty_ordered": 100, "unit_price": 125}],
+  "shipments": [{"shipment_id": "AUDIT_SH1", "order_id": "AUDIT_PO1", "ship_date": "2026-11-03", "promised_arrival": "2026-11-10", "status": "in_transit"}],
+  "inventory": [{"date": "2026-11-14", "warehouse_id": "AUDIT_W1", "component_id": "AUDIT_C1", "on_hand": 20, "on_order": 100, "safety_stock": 50, "avg_daily_usage": 10}],
+  "demand": [{"date": "2026-11-14", "warehouse_id": "AUDIT_W1", "component_id": "AUDIT_C1", "demand_qty": 10}]
+}

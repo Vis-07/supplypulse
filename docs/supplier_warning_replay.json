@@ -1,0 +1,101 @@
+{
+  "tuning_split": "validation_only",
+  "tuning_objective": "pre_disruption_warning",
+  "targets": {
+    "precision": 0.25,
+    "recall": 0.5,
+    "min_lead_days": 2,
+    "max_lead_days": 14
+  },
+  "n_settings_evaluated": 42,
+  "candidate": {
+    "supplier_alert_raise_score": 64,
+    "supplier_alert_clear_score": 54,
+    "supplier_alert_persistence_days": 3,
+    "supplier_alert_cooldown_days": 10,
+    "supplier_alert_min_signals": 2
+  },
+  "previous_policy": {
+    "supplier_alert_raise_score": 48,
+    "supplier_alert_clear_score": 34,
+    "supplier_alert_persistence_days": 3,
+    "supplier_alert_cooldown_days": 10,
+    "supplier_alert_min_signals": 2
+  },
+  "previous_validation": {
+    "start": "2026-04-20",
+    "end": "2026-07-14",
+    "outcome_cutoff": "2026-07-28",
+    "episodes": 16,
+    "useful": 0,
+    "other_episodes": 16,
+    "precision": 0.0,
+    "disruptions": 2,
+    "warned": 0,
+    "missed": 2,
+    "recall": 0.0,
+    "median_advance_days": null,
+    "advance_days_by_disruption": {
+      "D009": null,
+      "D010": null
+    }
+  },
+  "previous_test": {
+    "start": "2026-07-29",
+    "end": "2026-10-17",
+    "outcome_cutoff": "2026-10-31",
+    "episodes": 16,
+    "useful": 0,
+    "other_episodes": 16,
+    "precision": 0.0,
+    "disruptions": 0,
+    "warned": 0,
+    "missed": 0,
+    "recall": null,
+    "median_advance_days": null,
+    "advance_days_by_disruption": {}
+  },
+  "validation": {
+    "start": "2026-04-20",
+    "end": "2026-07-14",
+    "outcome_cutoff": "2026-07-28",
+    "episodes": 3,
+    "useful": 0,
+    "other_episodes": 3,
+    "precision": 0.0,
+    "disruptions": 2,
+    "warned": 0,
+    "missed": 2,
+    "recall": 0.0,
+    "median_advance_days": null,
+    "advance_days_by_disruption": {
+      "D009": null,
+      "D010": null
+    }
+  },
+  "test": {
+    "start": "2026-07-29",
+    "end": "2026-10-17",
+    "outcome_cutoff": "2026-10-31",
+    "episodes": 4,
+    "useful": 0,
+    "other_episodes": 4,
+    "precision": 0.0,
+    "disruptions": 0,
+    "warned": 0,
+    "missed": 0,
+    "recall": null,
+    "median_advance_days": null,
+    "advance_days_by_disruption": {}
+  },
+  "target_met_on_validation": false,
+  "target_met_on_test": false,
+  "chosen": {
+    "supplier_alert_raise_score": 48,
+    "supplier_alert_clear_score": 34,
+    "supplier_alert_persistence_days": 3,
+    "supplier_alert_cooldown_days": 10,
+    "supplier_alert_min_signals": 2
+  },
+  "policy_changed": false
+}

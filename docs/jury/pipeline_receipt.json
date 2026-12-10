@@ -1,0 +1,88 @@
+{
+  "source": "Archived full synthetic pipeline run; separate from the five-component jury database.",
+  "run_id": 1,
+  "dag_id": "supplypulse_cli",
+  "started_at": "2026-11-10 16:27:53.973740",
+  "ended_at": "2026-11-10 16:38:41.958245",
+  "status": "success",
+  "stages": [
+    {
+      "name": "nlp",
+      "seconds": 0.4
+    },
+    {
+      "name": "init",
+      "seconds": 0.1
+    },
+    {
+      "name": "tune",
+      "seconds": 7.6
+    },
+    {
+      "name": "score",
+      "seconds": 20.2
+    },
+    {
+      "name": "train",
+      "seconds": 140.9
+    },
+    {
+      "name": "alerts",
+      "seconds": 126.4
+    },
+    {
+      "name": "dq_pre",
+      "seconds": 2.2
+    },
+    {
+      "name": "dq_post",
+      "seconds": 0.3
+    },
+    {
+      "name": "summary",
+      "seconds": 0.1
+    },
+    {
+      "name": "external",
+      "seconds": 183.9
+    },
+    {
+      "name": "features",
+      "seconds": 37.2
+    },
+    {
+      "name": "forecast",
+      "seconds": 99.8
+    },
+    {
+      "name": "generate",
+      "seconds": 27.7
+    },
+    {
+      "name": "validate",
+      "seconds": 1.0
+    },
+    {
+      "name": "erp_ingest",
+      "seconds": 0.3
+    },
+    {
+      "name": "erp_suppliers",
+      "seconds": 0.0
+    },
+    {
+      "name": "erp_inventory_demand",
+      "seconds": 0.0
+    },
+    {
+      "name": "erp_orders_shipments",
+      "seconds": 0.0
+    }
+  ],
+  "scored_rows": {
+    "supplier": 25200,
+    "component": 105000,
+    "shipments": 513,
+    "stockpoint": 205380
+  }
+}

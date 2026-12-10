@@ -1,0 +1,39 @@
+{
+  "capture_local_date": "2026-12-02",
+  "operational_snapshot": "2026-10-31",
+  "environment": "Local Windows / Chrome, demo planner, PostgreSQL jury fixture",
+  "viewport_px": [
+    1366,
+    768
+  ],
+  "recorded_views": [
+    "01-overview",
+    "02-inventory",
+    "03-demand",
+    "04-evidence",
+    "05-actions",
+    "06-scenario",
+    "07-shipments",
+    "08-orders",
+    "09-decision"
+  ],
+  "external_browser_requests": [],
+  "uncaught_browser_errors": [],
+  "layout_check": "Verified page width on the first eight screens at 1366 \u00d7 768. The complete reloaded decision entry was visible and unobscured on the ninth screen.",
+  "observed_decision": "A planner acknowledged alert 1355 and saw the newly entered note after page reload in a fresh rehearsal database.",
+  "simulation": "C246, W01; 7-day delay; 7 days of bridge supply arriving on day 1; common seed and 30-day horizon.",
+  "video": "SupplyPulse_Walkthrough.mp4",
+  "duration_seconds": 45.333333,
+  "format": "Silent browser recording, 1366 x 768, H.264",
+  "scope": "Automated desktop rehearsal. Team delivery time and visibility on a physical projector require a team rehearsal.",
+  "case_financial_method": "Retained 31 October 2026 legacy modeled comparison shown in the updated UI.",
+  "timezone": "Asia/Kolkata",
+  "inventory_receipts": "Next planned receipt\n17 Nov 2026\n94 units\nOverdue\n90 units \u00b7 revised ETA needed",
+  "decision_after_reload": {
+    "case": "1355 / C246 / W01",
+    "text": "Alert #1355 \u00b7 C246 \u00b7 W01\nAcknowledge\nrohan_planner (planner) \u00b7 Dec 2, 2026, 1:39:56 AM GMT+5:30\n\nRehearsal: verify C246 quantity, carrier cutoff and W01 arrival before ordering.\n\nRecorded timestamp",
+    "at": "2026-12-01T20:09:56.864Z",
+    "whole_entry_in_view": true
+  },
+  "ending": "The final four seconds hold the reloaded acknowledgment. Two decoded frames from this interval were checked against the decision screenshot."
+}

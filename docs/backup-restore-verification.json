@@ -1,0 +1,16 @@
+{
+  "status": "passed",
+  "target": "supplypulse_audit_restore_20261115",
+  "data_kind": "local_synthetic_test_database",
+  "row_counts": {
+    "dwh.dim_supplier": 98,
+    "dwh.fact_orders": 9910,
+    "dwh.fact_shipments": 9898,
+    "dwh.fact_inventory_daily": 264065,
+    "dwh.fact_demand_daily": 264065,
+    "serving.alerts": 1356,
+    "serving.model_score_provenance": 3
+  },
+  "archive": "scratch\\supplypulse_audit_restore_20261115.dump",
+  "scope": "Database dump/restore and row counts; not full disaster recovery"
+}
