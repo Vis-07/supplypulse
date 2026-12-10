@@ -1304,6 +1304,7 @@ def component_risk(component_id: str, auth_user: UserContext = Depends(require_p
                 "AND s.as_of_date=:d WHERE sc.component_id=:c", c=component_id, d=d)
     receipts = outstanding_receipts(ENG, d, component_id=component_id)
     return {"component_id": component_id, "as_of_date": str(d), "stockpoints": rec(sp),
+            "warehouses": rec(q("SELECT warehouse_id, warehouse_name FROM dwh.dim_warehouse ORDER BY warehouse_name, warehouse_id")),
             "planned_receipts": rec(receipts[["warehouse_id", "order_id", "promised_date", "outstanding_qty"]]),
             "history": rec(hist.sort_values("as_of_date")),
             "sources": rec(sources)}

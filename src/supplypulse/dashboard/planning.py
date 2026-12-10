@@ -226,8 +226,17 @@ def stock_panel(api, cid, wid, risk, can_simulate=False):
         return notice("Waiting for the selected component.")
     r = next((r for r in risk.get("stockpoints", []) if r["warehouse_id"] == wid), None)
     if r is None:
-        return notice(f"No scored stockpoint for {cid} at {wid} in this snapshot." if wid else
-                      f"No scored stockpoint for {cid} in this snapshot.")
+        if not wid:
+            return notice(f"No scored stockpoint for {cid} in this snapshot.")
+        directory = api(url("/v1/inventory/components", warehouse_id=wid))
+        parts = directory.get("components", [])
+        return html.Div([
+            notice(f"No scored stockpoint for {cid} at {wid} in this snapshot."),
+            html.H3(f"Components at {wid}") if parts else None,
+            html.Ul([html.Li(link(named_id(p["component_name"], p["component_id"]), "inventory",
+                                  component_id=p["component_id"], warehouse_id=wid)) for p in parts]),
+            notice("Warehouse component list unavailable. Refresh to retry.") if "_error" in directory else None,
+        ])
     history = api(f"/v1/components/{quote(cid, safe='')}/inventory")
     rows = [i for i in history.get("inventory", []) if i["warehouse_id"] == wid]
     chart = notice("Inventory history unavailable." if "_error" in history else "No inventory history for this warehouse.")
@@ -312,16 +321,15 @@ def register_callbacks(app, api):
         if not cid:
             return {}, [], None
         risk = api(f"/v1/components/{quote(cid, safe='')}/risk")
-        options = [
-            {"value": r["warehouse_id"], "label": f"{r.get('warehouse_name') or 'Warehouse'} ({r['warehouse_id']})"}
-            for r in risk.get("stockpoints", [])
-        ]
+        stocked = [r["warehouse_id"] for r in risk.get("stockpoints", [])]
+        options = [{"value": r["warehouse_id"], "label": named_id(r.get("warehouse_name"), r["warehouse_id"])}
+                   for r in risk.get("warehouses", risk.get("stockpoints", []))]
         requested = initial.get("warehouse_id") if initial and cid == initial.get("component_id") else None
         available = {o["value"] for o in options}
         if requested and requested not in available:
             options.append({"value": requested, "label": f"{requested} (no current score)"})
-        preferred = current_warehouse if current_warehouse in available else None
-        return risk, options, requested or preferred or (options[0]["value"] if options else None)
+        preferred = current_warehouse if current_warehouse in stocked else None
+        return risk, options, requested or preferred or next(iter(stocked), None)
 
     @app.callback(
         Output("stock-body", "children"),

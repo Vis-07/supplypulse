@@ -198,6 +198,8 @@ def generate_prescriptive_actions(
 def canonical_alert(alert: dict) -> dict:
     """Normalize stored economics while preserving unavailable and historical choices."""
     alert = dict(alert)
+    if alert.get("assigned_owner") == "planner_unassigned":
+        alert["assigned_owner"] = None
     raw = alert.get("prescriptive_action_options") or []
     try:
         if isinstance(raw, str):

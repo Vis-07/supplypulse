@@ -365,7 +365,7 @@ def issue_detected_alerts(eng, comp_alerts, sup_alerts, sup, *, connection=None)
             expected_loss=round(float(loss_val), 2) if loss_val is not None else None,
             tti_days=None if etype == "supplier" else round(float(s.cover_days), 1),
             status=alert_status,
-            assigned_owner="planner_unassigned" if alert_status == "open" else "operator",
+            assigned_owner=None if alert_status == "open" else "operator",
             recommended_action=action,
             prescriptive_action_options=json.dumps(opt_json) if opt_json else None,
             backup_supplier_id=_backup(sup, s.primary_supplier_id if etype == "component" else s.supplier_id),
