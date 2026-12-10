@@ -672,6 +672,10 @@ def load_to_postgres(tables: dict[str, pd.DataFrame]) -> None:
                 cols = LOAD_COLUMNS[name]
                 copy_df(cur, tables[name], f"dwh.{name}", cols)
                 log.info("loaded dwh.%s", name)
+            # TRUNCATE also removes the schema's fallback for shipments without a named carrier.
+            cur.execute("""INSERT INTO dwh.dim_carrier (carrier_id, carrier_name, mode, on_time_rate_baseline)
+                VALUES ('CARRIER_GEN', 'Generic Default Carrier', 'sea', 0.85)
+                ON CONFLICT (carrier_id) DO NOTHING""")
             cur.execute("SELECT count(*) FROM dwh.dim_weather_location")
             if cur.fetchone()[0] > 0:
                 from supplypulse.ingestion.weather_loader import link_locations

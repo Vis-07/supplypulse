@@ -362,7 +362,10 @@ def _validate_and_clean_shipments(df: pd.DataFrame, source: str, batch_id: str =
         df["carrier_id"] = df["carrier_id"].fillna("CARRIER_GEN").astype(str).replace({"None": "CARRIER_GEN", "nan": "CARRIER_GEN", "": "CARRIER_GEN"})
     else:
         df["carrier_id"] = "CARRIER_GEN"
-    df["status"] = df["status"].astype(str) if "status" in df.columns else "in_transit"
+    if "status" in df.columns:
+        df["status"] = df["status"].fillna("in_transit").astype(str).str.strip().replace("", "in_transit")
+    else:
+        df["status"] = "in_transit"
     df["origin_port"] = df["origin_port"].astype(str) if "origin_port" in df.columns else "Shanghai"
     df["destination_port"] = df["destination_port"].astype(str) if "destination_port" in df.columns else "Nhava Sheva"
 

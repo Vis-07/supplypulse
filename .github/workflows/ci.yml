@@ -71,6 +71,10 @@ jobs:
           POSTGRES_DB: supplypulse
           DATABASE_URL: postgresql://supplypulse:supplypulse@localhost:5432/supplypulse
         run: |
+          # Train in a separate checkout so the reproducible valve case keeps its shipped models.
+          git checkout-index --all --prefix="$RUNNER_TEMP/pipeline/"
+          cd "$RUNNER_TEMP/pipeline"
+          export PYTHONPATH="$PWD/src"
           python -m supplypulse.pipeline run --all --small
           python -c "
           from sqlalchemy import text
