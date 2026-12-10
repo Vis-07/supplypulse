@@ -94,7 +94,7 @@ jobs:
           DATABASE_URL: postgresql://supplypulse:supplypulse@localhost:5432/supplypulse
           PYTHONPATH: src
         run: |
-          pytest --cov=src/supplypulse --cov-report=term-missing --cov-report=xml --cov-fail-under=55
+          python -m pytest --cov=src/supplypulse --cov-report=term-missing --cov-report=xml --cov-fail-under=55
 
 
       - name: Critical notification and action coverage
@@ -107,7 +107,7 @@ jobs:
           POSTGRES_DB: supplypulse
           PYTHONPATH: src
         run: |
-          pytest tests/test_security_outbox_integration.py tests/test_second_audit.py tests/test_readiness_hardening.py --cov=supplypulse.risk.outbox --cov=supplypulse.api.actions --cov-report=term-missing --cov-fail-under=85
+          python -m pytest tests/test_security_outbox_integration.py tests/test_second_audit.py tests/test_readiness_hardening.py --cov=supplypulse.risk.outbox --cov=supplypulse.api.actions --cov-report=term-missing --cov-fail-under=85
 
   dependency-audit:
     runs-on: ubuntu-latest
