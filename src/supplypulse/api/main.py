@@ -29,8 +29,8 @@ from sqlalchemy import text
 from supplypulse import __version__
 from supplypulse.api.actions import build_router
 from supplypulse.api.operations import build_router as build_operations_router
-from supplypulse.api.planning import build_router as build_planning_router
 from supplypulse.api.planner_work import build_router as build_planner_work_router
+from supplypulse.api.planning import build_router as build_planning_router
 from supplypulse.api.warehouse_files import build_router as build_warehouse_files_router
 from supplypulse.auth import (
     ROLE_HIERARCHY,

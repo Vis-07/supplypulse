@@ -2,10 +2,10 @@
 import csv
 import hashlib
 import io
+import os
 from contextlib import closing
 from datetime import date
 from decimal import Decimal, InvalidOperation
-import os
 from typing import Literal
 
 import pandas as pd
@@ -13,8 +13,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
 from supplypulse.db import get_connection
-from supplypulse.ingestion.erp_loader import ERPLoader, NATURAL_KEYS, REQUIRED_COLUMNS, validate_warehouse_export
-
+from supplypulse.ingestion.erp_loader import NATURAL_KEYS, REQUIRED_COLUMNS, ERPLoader, validate_warehouse_export
 
 Kind = Literal["orders", "shipments", "inventory", "demand", "suppliers"]
 TABLES = dict(orders="fact_orders", shipments="fact_shipments", inventory="fact_inventory_daily",
@@ -48,8 +47,8 @@ def parse_file(body, kind, loader):
             if row.get(key):
                 try:
                     date.fromisoformat(row[key])
-                except ValueError:
-                    raise ValueError(f"Line {reader.line_num}: {key} needs a date in YYYY-MM-DD format.")
+                except ValueError as exc:
+                    raise ValueError(f"Line {reader.line_num}: {key} needs a date in YYYY-MM-DD format.") from exc
         for key in ("qty_ordered","qty_shipped","qty_received","on_hand","on_order","safety_stock",
                     "reorder_point","unit_price","avg_daily_usage","demand_qty"):
             if row.get(key) is not None:
@@ -58,8 +57,8 @@ def parse_file(body, kind, loader):
                     if not value.is_finite() or value < 0 or (key not in
                             ("unit_price","avg_daily_usage","demand_qty") and value != value.to_integral_value()):
                         raise InvalidOperation
-                except InvalidOperation:
-                    raise ValueError(f"Line {reader.line_num}: invalid {key} quantity or price.")
+                except InvalidOperation as exc:
+                    raise ValueError(f"Line {reader.line_num}: invalid {key} quantity or price.") from exc
         if kind == "shipments":
             if bool(row.get("actual_arrival")) != (row.get("qty_received") is not None):
                 raise ValueError(f"Line {reader.line_num}: provide both actual_arrival and qty_received for a receipt.")

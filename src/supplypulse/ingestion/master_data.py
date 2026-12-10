@@ -9,7 +9,6 @@ from sqlalchemy import text
 
 from supplypulse.db import get_engine
 
-
 Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
 
 
