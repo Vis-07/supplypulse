@@ -369,6 +369,7 @@ class OverviewResponse(BaseModel):
     high_risk_suppliers_among_scored: int | None = None
     suppliers_scored: int
     suppliers_total: int
+    supplier_directory_total: int
     stockpoints_scored: int
     stockpoints_below_safety_stock: int | None
     stockpoints_total: int

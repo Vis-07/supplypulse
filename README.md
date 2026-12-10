@@ -108,7 +108,7 @@ The backup order reduces the expected shortage by **100 valves**. It arrives on 
 
 **Why are there more risks than alerts?** The 0–100 component score combines stock levels, days of cover, overdue orders, supplier performance and a model estimate. A score of 74.8 indicates high risk. It does not mean a 74.8% chance of running out. The default component alert requires a score of at least 65 and two or more warning signals on each of two consecutive days. A high score can appear before an alert opens.
 
-**Why does supplier review say “Unavailable”?** The sample contains scores for eight suppliers and 53 additional directory entries. Two scored suppliers are high risk. The dashboard leaves the portfolio total unavailable because some suppliers lack scores.
+**Which suppliers need review?** The sample has eight suppliers linked to warehouse inventory or purchase orders. Two have high risk. All warehouses counts each supplier once, even when they serve several warehouses. The other 53 directory entries have no links in this snapshot. If a linked supplier lacks a score, the card shows how many still need assessment.
 
 **What do the rupee amounts mean?** Overview exposure estimates the value of 14 days of demand at high-risk stockpoints. Scenario Lab estimates the value of units expected to be short over 30 days. Both are planning estimates. Actual losses and savings depend on what happens and what the response costs.
 

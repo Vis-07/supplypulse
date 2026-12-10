@@ -25,7 +25,7 @@ def test_stockpoint_coverage_and_price_gaps(total, scored, high, valued, exposur
         if "serving.alerts" in sql:
             return pd.DataFrame(columns=["status", "new_level", "entity_type", "n"])
         if "FROM dwh.dim_supplier" in sql:
-            return pd.DataFrame([dict(total=2, scored=1, average=14, high=0)])
+            return pd.DataFrame([dict(total=2, scored=1, average=14, high=0, directory_total=5)])
         if "FROM dwh.fact_inventory_daily i" in sql:
             return pd.DataFrame([inventory])
         return pd.DataFrame([dict(otif=None, fill=None)])
@@ -86,9 +86,29 @@ def test_frozen_scope_requires_restore_provenance_and_keeps_runtime_failures(mon
     monkeypatch.setattr(app, "api", api)
     result = str(app.page_overview({"permissions": []}))
     assert "Frozen synthetic demonstration · 31 Oct 2026 · 6 selected components" in result
-    assert "1 high-risk supplier among 7 scored · 53 directory records outside scored coverage" in result
+    assert "1 flagged" in result and "7 of 60 linked suppliers scored · 53 awaiting assessment" in result
     assert "Excluded from the frozen fixture · Weather" in result and "Source checks failed for PortWatch ports" in result
     assert "Critical data-quality checks passed" not in result
+
+
+@pytest.mark.parametrize("total,scored,high,expected", [
+    (8, 8, 2, "53 directory entries without links"),
+    (3, 2, 0, "0 flagged"),
+    (3, 0, None, "3 awaiting assessment"),
+    (0, 0, None, "No suppliers"),
+])
+def test_supplier_card_scope(monkeypatch, total, scored, high, expected):
+    data = dict(suppliers_total=total, suppliers_scored=scored, supplier_directory_total=61,
+                high_risk_suppliers=high if total == scored else None,
+                high_risk_suppliers_among_scored=high)
+    monkeypatch.setattr(app, "api", lambda path: data if path.startswith("/v1/overview") else {})
+    page = app.page_overview({"permissions": []})
+    card = next(node for node in page._traverse() if getattr(node, "className", "") == "ov-metric"
+                and node.children[0].children == "Suppliers needing review")
+    _, value, detail = (node.children for node in card.children)
+    assert expected in (value, detail) or expected in detail
+    if scored == 8:
+        assert "8 of 8 linked suppliers scored" in detail and value == "2"
 
 
 def test_warehouse_totals_match_filtered_alerts_and_inventory(db_ready):
@@ -97,11 +117,35 @@ def test_warehouse_totals_match_filtered_alerts_and_inventory(db_ready):
     locations = portfolio["warehouses"]
     assert locations
     total_inventory = 0
+    with get_engine().connect() as conn:
+        day = portfolio["as_of_date"]
+        links = conn.execute(text("""
+            SELECT DISTINCT warehouse_id, supplier_id
+            FROM dwh.fact_inventory_daily JOIN dwh.supplier_components USING(component_id)
+            WHERE date=:day
+            UNION ALL SELECT warehouse_id, supplier_id FROM dwh.fact_orders WHERE po_date<=:day
+        """), {"day": day}).all()
+        levels = dict(conn.execute(text("""
+            SELECT supplier_id,level FROM serving.risk_scores_supplier WHERE as_of_date=:day
+        """), {"day": day}).all())
+        assert portfolio["supplier_directory_total"] == conn.scalar(text("SELECT count(*) FROM dwh.dim_supplier"))
+
+    def check_suppliers(result, wid=None):
+        ids = {sid for location, sid in links if wid is None or location == wid}
+        scored = {sid for sid in ids if levels.get(sid)}
+        high = sum(levels[sid] in ("high", "critical") for sid in scored)
+        assert result["suppliers_total"] == len(ids)
+        assert result["suppliers_scored"] == len(scored)
+        assert result["high_risk_suppliers"] == (high if ids and ids == scored else None)
+        assert result["high_risk_suppliers_among_scored"] == (high if scored else None)
+
+    check_suppliers(portfolio)
     for warehouse in locations:
         wid = warehouse["warehouse_id"]
         scoped = client.get("/v1/overview", params={"warehouse_id": wid}).json()
         alerts = client.get("/v1/alerts", params={"status": "open", "warehouse_id": wid, "limit": 2}).json()
         assert scoped["warehouse_id"] == wid
+        check_suppliers(scoped, wid)
         assert scoped["open_alerts"] == alerts["total"]
         assert scoped["stockpoints_scored"] <= scoped["stockpoints_total"]
         assert all(a["warehouse_id"] == wid for a in alerts["alerts"])

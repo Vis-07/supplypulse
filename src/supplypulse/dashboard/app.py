@@ -499,17 +499,24 @@ def page_overview(user_prof: dict):
     exposure = o.get("demand_value_14d_at_high_risk_stockpoints")
     risk_coverage = (f"{o['stockpoints_scored']} of {o['stockpoints_total']} stockpoints scored"
                      if "stockpoints_scored" in o else "Score coverage unavailable")
-    supplier_coverage = (f"{o['suppliers_scored']} of {o['suppliers_total']} suppliers scored"
-                         if "suppliers_scored" in o else "Score coverage unavailable")
-    measured_high = o.get("high_risk_suppliers_among_scored")
-    if measured_high is not None and o["suppliers_scored"] < o["suppliers_total"]:
-        missing = o["suppliers_total"] - o["suppliers_scored"]
-        supplier_coverage = (f"{measured_high} high-risk supplier{'s' if measured_high != 1 else ''} among "
-                             f"{o['suppliers_scored']} scored · {missing} directory records outside scored coverage")
+    supplier_value = planning.fmt(o.get("high_risk_suppliers"))
+    supplier_coverage = "Score coverage unavailable"
+    total, scored = o.get("suppliers_total"), o.get("suppliers_scored")
+    if total == 0:
+        supplier_value = "No suppliers"
+        supplier_coverage = "No linked inventory or orders for this selection"
+    elif total and scored is not None:
+        supplier_coverage = f"{scored} of {total} linked suppliers scored"
+        if scored < total:
+            measured = o.get("high_risk_suppliers_among_scored")
+            supplier_value = f"{measured} flagged" if measured is not None else "Unscored"
+            supplier_coverage += f" · {total - scored} awaiting assessment"
+    if not warehouse and total is not None and o.get("supplier_directory_total", 0) > total:
+        supplier_coverage += f" · {o['supplier_directory_total'] - total} directory entries without links"
     cards = html.Dl([
         metric("Actionable alerts", hi if "alerts_by_level" in o else "Unavailable", "Open alerts rated high or critical"),
         metric("Stockpoints at risk", html.Button(planning.fmt(o.get("high_risk_stockpoints")), id="stockpoint-count", n_clicks=0, title="Show high and critical stockpoints", style={"font":"inherit","color":"inherit","border":"none","background":"none","cursor":"pointer","padding":0,"textDecoration":"underline"}) if o.get("high_risk_stockpoints") is not None else "Unavailable", f"High or critical · {risk_coverage}"),
-        metric("Suppliers needing review", planning.fmt(o.get("high_risk_suppliers")), supplier_coverage),
+        metric("Suppliers needing review", supplier_value, supplier_coverage),
         metric("Estimated exposure", inr_short(exposure) if exposure is not None else "Unavailable",
                "14 days of demand at high-risk stockpoints"),
     ], className="ov-metrics")

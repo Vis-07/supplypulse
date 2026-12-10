@@ -49,13 +49,20 @@ def overview_metrics(query, records, snapshot, warehouse):
     )
     statuses = alerts.groupby("status").n.sum().to_dict()
     suppliers = query(
-        """SELECT count(*) total, count(r.level) scored, avg(r.score) average,
+        """WITH linked AS (
+               SELECT sc.supplier_id FROM dwh.supplier_components sc
+               JOIN dwh.fact_inventory_daily i USING(component_id)
+               WHERE i.date=:d AND (CAST(:wh AS text) IS NULL OR i.warehouse_id=:wh)
+               UNION
+               SELECT o.supplier_id FROM dwh.fact_orders o
+               WHERE o.po_date<=:d AND (CAST(:wh AS text) IS NULL OR o.warehouse_id=:wh)
+           )
+           SELECT count(*) total, count(r.level) scored, avg(r.score) average,
+                  (SELECT count(*) FROM dwh.dim_supplier) directory_total,
                   count(*) FILTER (WHERE r.level IN ('high','critical')) high
-           FROM dwh.dim_supplier s LEFT JOIN serving.risk_scores_supplier r
-             ON r.supplier_id=s.supplier_id AND r.as_of_date=:d
-           WHERE CAST(:wh AS text) IS NULL OR EXISTS (
-               SELECT 1 FROM dwh.supplier_components sc JOIN dwh.fact_inventory_daily i USING(component_id)
-               WHERE sc.supplier_id=s.supplier_id AND i.date=:d AND i.warehouse_id=:wh)""",
+           FROM dwh.dim_supplier s JOIN linked USING(supplier_id)
+           LEFT JOIN serving.risk_scores_supplier r
+             ON r.supplier_id=s.supplier_id AND r.as_of_date=:d""",
         **params,
     ).iloc[0]
     inventory = query(
@@ -96,6 +103,7 @@ def overview_metrics(query, records, snapshot, warehouse):
         "high_risk_suppliers": int(suppliers.high) if suppliers_complete else None,
         "high_risk_suppliers_among_scored": int(suppliers.high) if suppliers.scored else None,
         "suppliers_total": int(suppliers.total),
+        "supplier_directory_total": int(suppliers.directory_total),
         "suppliers_scored": int(suppliers.scored),
         "stockpoints_total": int(inventory.total),
         "stockpoints_scored": int(inventory.scored),

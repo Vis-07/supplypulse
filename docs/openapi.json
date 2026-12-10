@@ -7265,6 +7265,10 @@
             "type": "integer",
             "title": "Suppliers Total"
           },
+          "supplier_directory_total": {
+            "type": "integer",
+            "title": "Supplier Directory Total"
+          },
           "stockpoints_scored": {
             "type": "integer",
             "title": "Stockpoints Scored"
@@ -7338,6 +7342,7 @@
           "high_risk_suppliers",
           "suppliers_scored",
           "suppliers_total",
+          "supplier_directory_total",
           "stockpoints_scored",
           "stockpoints_below_safety_stock",
           "stockpoints_total",
