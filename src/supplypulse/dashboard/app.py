@@ -493,9 +493,6 @@ def page_overview(user_prof: dict):
                                   else "Critical data quality unknown. Checks unavailable."),
         className="ov-notice ov-failed" if critical_failures else "ov-notice")
 
-    lv = {(a["new_level"], a["entity_type"]): a["n"] for a in o.get("alerts_by_level", [])}
-    hi = sum(n for (lvl, _), n in lv.items() if lvl in ("high", "critical"))
-
     can_gen_summary = _has_perm(user_prof, "summary.generate")
     exposure = o.get("demand_value_14d_at_high_risk_stockpoints")
     risk_coverage = (f"{o['stockpoints_scored']} of {o['stockpoints_total']} stockpoints scored"
@@ -515,7 +512,7 @@ def page_overview(user_prof: dict):
     if not warehouse and total is not None and o.get("supplier_directory_total", 0) > total:
         supplier_coverage += f" · {o['supplier_directory_total'] - total} directory entries without links"
     cards = html.Dl([
-        metric("Actionable alerts", hi if "alerts_by_level" in o else "Unavailable", "Open alerts rated high or critical"),
+        metric("Actionable alerts", o.get("actionable_alerts", "Unavailable"), "Open alerts currently high or critical"),
         metric("Stockpoints at risk", html.Button(planning.fmt(o.get("high_risk_stockpoints")), id="stockpoint-count", n_clicks=0, title="Show high and critical stockpoints", style={"font":"inherit","color":"inherit","border":"none","background":"none","cursor":"pointer","padding":0,"textDecoration":"underline"}) if o.get("high_risk_stockpoints") is not None else "Unavailable", f"High or critical · {risk_coverage}"),
         metric("Suppliers needing review", supplier_value, supplier_coverage),
         metric("Estimated exposure", inr_short(exposure) if exposure is not None else "Unavailable",
@@ -680,7 +677,7 @@ def _group_alerts_by_supplier(df: pd.DataFrame, snapshot=None) -> pd.DataFrame:
             "supplier_id": sup_id,
             "total_alerts": int(len(grp)),
             "open_alerts": int(open_mask.sum()),
-            "high_or_critical": int(grp["new_level"].isin(["high", "critical"]).sum()),
+            "high_or_critical": int(grp.get("display_level", grp["new_level"]).isin(["high", "critical"]).sum()),
             "oldest_alert": str(oldest.date()) if pd.notna(oldest) else "-",
             "max_age_days": age_days,
             "largest_case_inr": inr_short(largest) if pd.notna(largest) else "Unavailable",
@@ -1673,7 +1670,7 @@ def filter_and_refresh_alerts(status_val, level_val, warehouse, entity, kind, pa
         return err(a), err(a), [], [], html.P("Audit unavailable."), None, None, page
     records = a["alerts"]
     df = pd.DataFrame(records)
-    opts = [{"label": f"#{r['alert_id']} · {r['entity_id']} · {r['new_level']} · {r['status']}",
+    opts = [{"label": f"#{r['alert_id']} · {r['entity_id']} · {r.get('display_level', r['new_level'])} · {r['status']}",
              "value": r["alert_id"]} for r in records]
     open_opts = [opt for opt,r in zip(opts,records) if r["status"] == "open"]
     # A decision can move the selected case outside the current filter or page.
@@ -1696,7 +1693,7 @@ def filter_and_refresh_alerts(status_val, level_val, warehouse, entity, kind, pa
         cells.append([
             planning.link(f"#{r['alert_id']}", "alerts", alert_id=r["alert_id"], **selected, page=page if page > 1 else None),
             html.Div([" · ".join(filter(None, [r["entity_id"], r.get("warehouse_id")])),
-                      html.Small("Shadow warning" if r.get("is_shadow") else r["new_level"].title())]),
+                      html.Small("Shadow warning" if r.get("is_shadow") else r.get("display_level", r["new_level"]).title())]),
             ctx.get("action_by") or ("No projected shortage" if units == 0 else "Unrecorded"), order_cell,
             f"{units:g}" if units is not None else "Unknown", age,
             html.Div([r.get("assigned_owner") or "Unassigned", html.Small(r["status"])]),

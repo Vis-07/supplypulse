@@ -8,6 +8,19 @@ from supplypulse.risk.planning_context import stock_plan, supplier_context
 from supplypulse.risk.prescriptive import calculate_expected_loss
 from supplypulse.risk.receipts import outstanding_receipts
 
+# Keep missing daily scores distinct from the severity recorded at issuance.
+CURRENT_RISK_JOIN = """
+    LEFT JOIN LATERAL (
+        SELECT r.level AS risk_level, r.score AS risk_score
+        FROM serving.risk_scores_stockpoint r
+        WHERE a.entity_type='component' AND r.component_id=a.entity_id
+          AND r.warehouse_id=a.warehouse_id AND r.as_of_date=:risk_day
+        UNION ALL
+        SELECT s.level, s.score FROM serving.risk_scores_supplier s
+        WHERE a.entity_type='supplier' AND s.supplier_id=a.entity_id AND s.as_of_date=:risk_day
+    ) current_risk ON true
+"""
+
 
 def attach_current_metrics(conn, alerts, day, warehouse):
     """Revalue an overview page on one inventory date without changing issued alerts."""
@@ -107,12 +120,14 @@ def overview_metrics(query, records, snapshot, warehouse):
         raise HTTPException(404, "Warehouse not found")
     params = {"d": snapshot, "wh": warehouse}
     alerts = query(
-        """SELECT status, new_level, entity_type, count(*) n FROM serving.alerts
+        f"""SELECT status, coalesce(risk_level,'unscored') AS new_level, entity_type, count(*) n
+           FROM serving.alerts a {CURRENT_RISK_JOIN}
            WHERE NOT is_shadow AND status IN ('open','acknowledged','snoozed')
              AND (CAST(:wh AS text) IS NULL OR warehouse_id=:wh) GROUP BY 1,2,3""",
-        wh=warehouse,
+        wh=warehouse, risk_day=snapshot,
     )
     statuses = alerts.groupby("status").n.sum().to_dict()
+    opened = alerts.loc[alerts.status == "open", ["new_level", "entity_type", "n"]]
     suppliers = query(
         """WITH linked AS (
                SELECT sc.supplier_id FROM dwh.supplier_components sc
@@ -159,7 +174,8 @@ def overview_metrics(query, records, snapshot, warehouse):
         "demo_scope": demo_scope(query, snapshot),
         "warehouse_id": warehouse,
         "warehouses": locations,
-        "alerts_by_level": records(alerts.loc[alerts.status == "open", ["new_level", "entity_type", "n"]]),
+        "alerts_by_level": records(opened),
+        "actionable_alerts": int(opened.loc[opened.new_level.isin(["critical", "high"]), "n"].sum()),
         "open_alerts": int(statuses.get("open", 0)),
         "acknowledged_alerts": int(statuses.get("acknowledged", 0)),
         "snoozed_alerts": int(statuses.get("snoozed", 0)),

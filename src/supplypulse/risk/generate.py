@@ -268,6 +268,37 @@ def supplier_alert_params() -> AlertParams:
                           for field in fields})
 
 
+def resolve_recovered(cur, component_policy=None, supplier_policy=None):
+    """Reconcile existing open alerts even when their opening date fell out of replay history."""
+    policies = (("component", component_policy or AlertParams.from_settings()),
+                ("supplier", supplier_policy or supplier_alert_params()))
+    closed = 0
+    for kind, policy in policies:
+        # A daily score is unique per supplier or component/warehouse. Require
+        # every day after issuance in the trailing window to be below threshold.
+        source = ("serving.risk_scores_stockpoint r WHERE r.component_id=a.entity_id AND r.warehouse_id=a.warehouse_id"
+                  if kind == "component" else "serving.risk_scores_supplier r WHERE r.supplier_id=a.entity_id")
+        cur.execute(f"""
+            WITH snapshot AS (SELECT max(date) AS day FROM dwh.fact_inventory_daily),
+            recovered AS (
+                UPDATE serving.alerts a SET status='resolved', resolved_at=snapshot.day
+                FROM snapshot
+                WHERE a.status='open' AND NOT a.is_shadow AND a.entity_type=%(kind)s
+                  AND a.as_of_date <= snapshot.day - %(days)s
+                  AND (SELECT count(DISTINCT r.as_of_date) FROM {source}
+                       AND r.as_of_date > snapshot.day - %(days)s AND r.as_of_date <= snapshot.day
+                       AND r.score >= 0 AND r.score < %(threshold)s) = %(days)s
+                RETURNING a.alert_id, a.resolved_at
+            )
+            INSERT INTO serving.audit_log(user_name, action, alert_id, details)
+            SELECT 'system','auto_resolve',alert_id,
+                   jsonb_build_object('clear_score',%(threshold)s,'clear_days',%(days)s,'as_of',resolved_at)
+            FROM recovered
+        """, {"kind": kind, "days": policy.clear_days, "threshold": policy.clear_score})
+        closed += cur.rowcount
+    return closed
+
+
 def generate(params: AlertParams | None = None) -> dict:
     eng = get_engine()
     p = params or AlertParams.from_settings()
@@ -297,6 +328,9 @@ def generate(params: AlertParams | None = None) -> dict:
     save_validation("alert_quality", quality)
 
     quality.update(issue_detected_alerts(eng, comp_alerts, sup_alerts, sup))
+    with eng.begin() as conn:
+        with conn.connection.cursor() as cur:
+            quality["recovered"] = resolve_recovered(cur, p, sp_params)
     return quality
 
 

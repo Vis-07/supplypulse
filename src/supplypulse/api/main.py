@@ -29,6 +29,7 @@ from sqlalchemy import text
 from supplypulse import __version__
 from supplypulse.api.actions import build_router
 from supplypulse.api.operations import build_router as build_operations_router
+from supplypulse.api.overview import CURRENT_RISK_JOIN
 from supplypulse.api.planner_work import build_router as build_planner_work_router
 from supplypulse.api.planning import build_router as build_planning_router
 from supplypulse.api.warehouse_files import build_router as build_warehouse_files_router
@@ -358,6 +359,7 @@ class OverviewResponse(BaseModel):
     as_of_date: str
     demo_scope: dict[str, Any] | None = None
     alerts_by_level: list[dict[str, Any]]
+    actionable_alerts: int
     open_alerts: int = 0
     acknowledged_alerts: int = 0
     snoozed_alerts: int = 0
@@ -1474,16 +1476,22 @@ def alerts(
     actual_limit = limit if limit is not None else page_size
     actual_offset = offset if offset is not None else (page - 1) * actual_limit
 
-    total_df = q("""SELECT count(*) as cnt FROM serving.alerts
+    snapshot = current_as_of or q("SELECT max(date) d FROM dwh.fact_inventory_daily").d.iloc[0]
+    scope = f"""FROM serving.alerts a {CURRENT_RISK_JOIN}
                     WHERE (NOT is_shadow OR CAST(:et AS text)='order') AND (CAST(:st AS text) IS NULL OR status=:st)
-                      AND (CAST(:lv AS text) IS NULL OR new_level=:lv)
+                      AND (CAST(:lv AS text) IS NULL OR
+                           CASE WHEN status='open' AND NOT is_shadow THEN risk_level ELSE new_level END=:lv)
                       AND (CAST(:et AS text) IS NULL OR entity_type=:et)
                       AND (CAST(:ei AS text) IS NULL OR entity_id=:ei)
-                      AND (CAST(:wh AS text) IS NULL OR warehouse_id=:wh)""",
-                 st=status, lv=level, et=entity_type, ei=entity_id, wh=warehouse_id)
+                      AND (CAST(:wh AS text) IS NULL OR warehouse_id=:wh)"""
+    filters = dict(st=status, lv=level, et=entity_type, ei=entity_id, wh=warehouse_id, risk_day=snapshot)
+    total_df = q("SELECT count(*) as cnt " + scope, **filters)
     total_count = int(total_df.cnt[0]) if not total_df.empty else 0
 
-    df = q("""SELECT alert_id, entity_type, entity_id, created_at, prev_level, new_level, score, priority, tti_days, status,
+    df = q(f"""SELECT alert_id, entity_type, entity_id, created_at, prev_level, new_level, score, priority, tti_days, status,
+                     risk_level AS current_level, risk_score AS current_score,
+                     CASE WHEN status='open' AND NOT is_shadow THEN coalesce(risk_level,'unscored')
+                          ELSE new_level END AS display_level,
                      recommended_action, backup_supplier_id, warehouse_id, driver_supplier_id, confirmed_signals,
                      expected_loss, prescriptive_action_options, assigned_owner, resolved_at, snoozed_until,
                      planning_context, is_shadow, review_outcome, as_of_date,
@@ -1499,22 +1507,19 @@ def alerts(
                      CASE WHEN entity_type='component' THEN (SELECT c.component_name FROM dwh.dim_component c WHERE c.component_id=a.entity_id)
                           WHEN entity_type='supplier' THEN (SELECT s.supplier_name FROM dwh.dim_supplier s WHERE s.supplier_id=a.entity_id)
                      END AS entity_name
-              FROM serving.alerts a
-              WHERE (NOT is_shadow OR CAST(:et AS text)='order') AND (CAST(:st AS text) IS NULL OR status=:st)
-                AND (CAST(:lv AS text) IS NULL OR new_level=:lv)
-                AND (CAST(:et AS text) IS NULL OR entity_type=:et)
-                AND (CAST(:ei AS text) IS NULL OR entity_id=:ei)
-                AND (CAST(:wh AS text) IS NULL OR warehouse_id=:wh)
+              {scope}
               ORDER BY CASE status WHEN 'open' THEN 0 WHEN 'acknowledged' THEN 1 WHEN 'snoozed' THEN 2 ELSE 3 END,
+                       CASE WHEN status='open' THEN CASE risk_level
+                           WHEN 'critical' THEN 0 WHEN 'high' THEN 1 WHEN 'medium' THEN 2 WHEN 'low' THEN 3 ELSE 4 END END,
+                       CASE WHEN status='open' THEN risk_score END DESC NULLS LAST,
                        planning_context->>'action_by' ASC NULLS LAST,
                        CASE new_level WHEN 'critical' THEN 0 WHEN 'high' THEN 1 WHEN 'medium' THEN 2 ELSE 3 END,
                        priority DESC NULLS LAST, created_at DESC, alert_id DESC
               LIMIT :n OFFSET :o""",
-           st=status, lv=level, et=entity_type, ei=entity_id, wh=warehouse_id, n=actual_limit, o=actual_offset)
+           **filters, n=actual_limit, o=actual_offset)
 
     response.headers["X-Total-Count"] = str(total_count)
-    age_reference = (date.today() if get_settings().environment == "production"
-                     else q("SELECT max(date) d FROM dwh.fact_inventory_daily").d.iloc[0])
+    age_reference = date.today() if get_settings().environment == "production" else snapshot
     items = [canonical_alert(item) for item in rec(df)]
     if current_as_of:
         from supplypulse.api.overview import attach_current_metrics

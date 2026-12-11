@@ -58,7 +58,7 @@ def test_overview_scopes_failures_and_saved_queue(monkeypatch):
         assert "Pressure seal" in view and "Investigate" in view
         assert "/v1/overview?warehouse_id=W1&refresh=true" in paths
         assert "/v1/alerts?status=open&limit=5&warehouse_id=W1&current_as_of=2026-01-03" in paths
-        assert all(value in view for value in ("70.7", "78.0", "Critical", "0.0 days", "₹123", "2026-01-01"))
+        assert all(value in view for value in ("70.7", "78.0", "Critical", "↑ 7.3", "0.0 days", "₹123", "2026-01-01"))
         assert "1.9 days" not in view and "₹900" not in view
         available = False
         view = str(app.page_overview(profile))
@@ -145,6 +145,16 @@ def test_warehouse_totals_match_filtered_alerts_and_inventory(db_ready):
         assert result["high_risk_suppliers_among_scored"] == (high if scored else None)
 
     check_suppliers(portfolio)
+    for overview in [portfolio, *(client.get("/v1/overview", params={"warehouse_id": w["warehouse_id"]}).json()
+                                  for w in locations)]:
+        scope = {"warehouse_id": overview["warehouse_id"]} if overview["warehouse_id"] else {}
+        params = {"status": "open", **scope}
+        counts = [client.get("/v1/alerts", params={**params, "level": level, "limit": 1}).json()["total"]
+                  for level in ("critical", "high")]
+        assert overview["actionable_alerts"] == sum(counts)
+        page = client.get("/v1/alerts", params={**params, "limit": 5}).json()["alerts"]
+        scores = [a["current_score"] for a in page if a["current_score"] is not None]
+        assert scores == sorted(scores, reverse=True)
     for warehouse in locations:
         wid = warehouse["warehouse_id"]
         scoped = client.get("/v1/overview", params={"warehouse_id": wid}).json()
@@ -178,6 +188,38 @@ def test_supplier_alert_cover_uses_issue_day_inventory(db_ready):
             else:
                 assert (cover["component_id"], cover["warehouse_id"]) == expected[1:]
                 assert cover["days"] == pytest.approx(expected[0])
+
+
+def test_recovery_needs_consecutive_scores_and_preserves_planner_decisions(db_ready):
+    from supplypulse.risk.alerts import AlertParams
+    from supplypulse.risk.generate import resolve_recovered
+
+    policy = AlertParams(65, 50, 2, 5, 2)
+    with get_engine().connect() as conn:
+        day = conn.scalar(text("SELECT max(date) FROM dwh.fact_inventory_daily"))
+        with conn.connection.cursor() as cur:
+            for wh, status in (("A", "open"), ("B", "open"), ("C", "acknowledged"), ("D", "snoozed")):
+                cur.execute("""INSERT INTO serving.alerts
+                    (entity_type,entity_id,warehouse_id,as_of_date,new_level,score,status,recommended_action)
+                    VALUES ('component','test-recovery',%s,%s-3,'high',71,%s,'review')""", (wh, day, status))
+                for offset in (2, 0):
+                    cur.execute("""INSERT INTO serving.risk_scores_stockpoint
+                        (component_id,warehouse_id,as_of_date,score,level)
+                        VALUES ('test-recovery',%s,%s-%s,10,'low')""", (wh, day, offset))
+            resolve_recovered(cur, policy, policy)
+            cur.execute("SELECT count(*) FROM serving.alerts WHERE entity_id='test-recovery' AND status='resolved'")
+            assert cur.fetchone()[0] == 0
+            cur.execute("""INSERT INTO serving.risk_scores_stockpoint
+                (component_id,warehouse_id,as_of_date,score,level)
+                SELECT 'test-recovery',warehouse_id,%s-1,10,'low' FROM serving.alerts
+                WHERE entity_id='test-recovery' AND warehouse_id <> 'B'""", (day,))
+            assert resolve_recovered(cur, policy, policy) == 1
+            assert resolve_recovered(cur, policy, policy) == 0
+            cur.execute("SELECT warehouse_id,status FROM serving.alerts WHERE entity_id='test-recovery'")
+            assert dict(cur.fetchall()) == {"A": "resolved", "B": "open", "C": "acknowledged", "D": "snoozed"}
+            cur.execute("""SELECT count(*) FROM serving.audit_log JOIN serving.alerts USING(alert_id)
+                           WHERE entity_id='test-recovery' AND action='auto_resolve'""")
+            assert cur.fetchone()[0] == 1
 
 
 def test_frozen_scope_reflects_added_inventory_and_public_feed(db_ready):

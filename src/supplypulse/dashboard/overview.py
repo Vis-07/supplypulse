@@ -31,6 +31,18 @@ def metric(label, value, detail):
     ], className="ov-metric")
 
 
+def score_change(original, current):
+    if original is None or current is None:
+        return "Unavailable"
+    # Compare the one-decimal values the planner can see.
+    delta = round(round(current, 1) - round(original, 1), 1)
+    if not delta:
+        return "No change"
+    if delta > 0:
+        return html.Strong(f"↑ {delta:.1f}", className="ov-critical", title="Risk increased since opening")
+    return html.Strong(f"↓ {-delta:.1f}", className="ov-low", title="Risk decreased since opening")
+
+
 def priority_queue(snapshot, current, warehouse):
     alerts = (snapshot or {}).get("alerts", [])
     day = (snapshot or {}).get("current_as_of")
@@ -55,6 +67,7 @@ def priority_queue(snapshot, current, warehouse):
                      html.Span(level.title(), className=f"ov-severity ov-{level}") if level else None,
                      html.Meter(value=score, min=0, max=100, title="Risk score out of 100") if score is not None else None],
                     className="ov-score"),
+            html.Td(score_change(alert.get("score"), score)),
             html.Td([html.Strong(inr_short(amount) if amount is not None else "Unavailable"),
                      html.Small("Stockout loss" if component else "Supplier exposure")]),
             html.Td(cover, title="Stock on hand divided by average daily usage"),
@@ -72,7 +85,7 @@ def priority_queue(snapshot, current, warehouse):
                  className="ov-notice", role="alert") if not current else None,
         html.Div(html.Table([
             html.Thead(html.Tr([html.Th(t, scope="col") for t in
-                               ("Entity", "Original score / 100", "Current score / 100", "Current estimated impact",
+                               ("Entity", "Original score / 100", "Current score / 100", "Change (pts)", "Current estimated impact",
                                 "Current stock cover", "Action")])),
             html.Tbody(rows),
         ]), className="ov-table-wrap", tabIndex=0) if rows else

@@ -18,7 +18,7 @@ def enqueue(steps, user):
         conn.close()
 
 
-def work_once():
+def work_once(*, check_recovery=False):
     from supplypulse.pipeline import run
     conn = get_connection()
     try:
@@ -34,6 +34,9 @@ def work_once():
             cur.execute("SELECT job_id,steps FROM serving.pipeline_jobs WHERE status='queued' ORDER BY job_id FOR UPDATE SKIP LOCKED LIMIT 1")
             row = cur.fetchone()
             if not row:
+                if check_recovery:
+                    from supplypulse.risk.generate import resolve_recovered
+                    resolve_recovered(cur)
                 conn.commit()
                 return False
             jid, steps = row
@@ -53,9 +56,12 @@ def work_once():
 
 
 if __name__ == "__main__":
+    next_recovery = 0
     while True:
         try:
-            work_once()
+            due = time.monotonic() >= next_recovery
+            if not work_once(check_recovery=due) and due:
+                next_recovery = time.monotonic() + 60
         except Exception as exc:
             print("Queue unavailable:", type(exc).__name__, flush=True)
         time.sleep(5)
