@@ -4,7 +4,7 @@ import pandas as pd
 from fastapi import HTTPException
 from sqlalchemy import text
 
-from supplypulse.risk.planning_context import stock_plan, supplier_context
+from supplypulse.risk.planning_context import component_context, stock_plan, supplier_context
 from supplypulse.risk.prescriptive import calculate_expected_loss
 from supplypulse.risk.receipts import outstanding_receipts
 
@@ -61,8 +61,8 @@ def attach_current_metrics(conn, alerts, day, warehouse):
         if alert["entity_type"] == "supplier":
             supplier = suppliers.get(entity)
             if supplier:
-                _, value = supplier_context(day, entity, receipts, inventory)
-                current.update(score=supplier.score, level=supplier.level, expected_loss=value,
+                context, value = supplier_context(day, entity, receipts, inventory)
+                current.update(planning_context=context, score=supplier.score, level=supplier.level, expected_loss=value,
                                cover=supplier.days, component_id=supplier.component_id,
                                warehouse_id=supplier.warehouse_id)
         elif alert["entity_type"] == "component":
@@ -70,12 +70,13 @@ def attach_current_metrics(conn, alerts, day, warehouse):
             point = points.get((entity, wh))
             if point is None:
                 continue
-            current.update(score=point.score, level=point.level, cover=point.cover)
+            current.update(score=point.score, level=point.level, cover=point.cover, p_stockout_14d=point.p_stockout_14d)
+            lots = receipts[(receipts.component_id == entity) & (receipts.warehouse_id == wh)]
+            current["planning_context"] = component_context(day, point.on_hand, point.avg_daily_usage, lots)
             inputs = (point.on_hand, point.avg_daily_usage, point.unit_cost, point.p_stockout_14d)
             if (any(pd.isna(v) or v < 0 for v in inputs) or point.p_stockout_14d > 1
                     or point.criticality not in ("A", "B", "C")):
                 continue
-            lots = receipts[(receipts.component_id == entity) & (receipts.warehouse_id == wh)]
             plan = stock_plan(day, point.on_hand, point.avg_daily_usage, lots)
             loss = calculate_expected_loss(point.p_stockout_14d, plan.avg_daily_usage, plan.on_hand,
                                            point.unit_cost, point.criticality, plan=plan)

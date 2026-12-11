@@ -68,6 +68,18 @@ def current_coverage(conn, component, warehouse, promises):
 def build_router(permission, get_alert, invalidate):
     router = APIRouter()
 
+    @router.get("/inventory/deliveries/refresh/{job_id}")
+    def delivery_status(job_id: int, user=Depends(permission("inventory.receive"))):
+        with get_engine().connect() as conn:
+            state = conn.scalar(text("""SELECT status FROM serving.pipeline_jobs WHERE job_id=:id
+                AND requested_by=:user AND steps='["delivery_risk_refresh"]'::jsonb"""),
+                {"id": job_id, "user": user.user})
+        if state is None:
+            raise HTTPException(404, "Delivery refresh unavailable.")
+        if state == "success":
+            invalidate()
+        return {"status": state}
+
     @router.post("/inventory/deliveries")
     def receive(body: Delivery, user=Depends(permission("inventory.receive"))):
         with get_engine().begin() as conn:

@@ -1463,6 +1463,7 @@ def _get_alert_or_404(alert_id: int) -> dict:
 def alerts(
     response: Response,
     current_as_of: date | None = None,
+    include_current: bool = False,
     status: str | None = None,
     level: str | None = None,
     entity_type: str | None = None,
@@ -1523,6 +1524,8 @@ def alerts(
     response.headers["X-Total-Count"] = str(total_count)
     age_reference = date.today() if get_settings().environment == "production" else snapshot
     items = [canonical_alert(item) for item in rec(df)]
+    if include_current and current_as_of is None and pd.notna(snapshot):
+        current_as_of = pd.Timestamp(snapshot).date()
     if current_as_of:
         from supplypulse.api.overview import attach_current_metrics
         with ENG.connect().execution_options(isolation_level="REPEATABLE READ") as conn:
@@ -1544,8 +1547,17 @@ def alert(alert_id: int, auth_user: UserContext = Depends(require_permission("al
 
 
 @v1_router.get("/alerts/{alert_id}/evidence", response_model=EvidenceResponse)
-def evidence(alert_id: int, auth_user: UserContext = Depends(require_permission("evidence.read"))):
+def evidence(alert_id: int, auth_user: UserContext = Depends(require_permission("evidence.read")), include_current: bool = False):
     a = _get_alert_or_404(alert_id)
+    if include_current and a["entity_type"] in ("component", "supplier") and a["status"] != "resolved" and not a.get("is_shadow"):
+        from supplypulse.api.overview import attach_current_metrics
+        with ENG.connect().execution_options(isolation_level="REPEATABLE READ") as conn:
+            day = conn.scalar(text("SELECT max(date) FROM dwh.fact_inventory_daily"))
+            a["current"] = {}
+            if day:
+                attach_current_metrics(conn, [a], day, a.get("warehouse_id"))
+            a["current"] = safe(a["current"])
+            a["current_as_of"] = str(day) if day else None
     ev = q("""SELECT event_time, signal_type, description, value, baseline, change_pct, source, contribution,
                      raw_shap, explanation_scale
               FROM serving.alert_evidence WHERE alert_id=:a ORDER BY event_time, evidence_id""", a=alert_id)

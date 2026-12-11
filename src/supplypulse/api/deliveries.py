@@ -64,7 +64,7 @@ def _receive_lot(conn, p):
         WHERE shipment_id IN (:shipment_id,:received_id)"""), p)
 
 
-def _rescore(conn, p, plan):
+def _rescore(conn, p, plan, model=None):
     from supplypulse.models.score import StockpointModel
 
     frame = pd.read_sql(text("""SELECT * FROM features.stockpoint_daily
@@ -83,7 +83,7 @@ def _rescore(conn, p, plan):
     frame["on_hand"], frame["on_order"] = p["on_hand"], p["on_order"]
     update_inventory_features(frame)
     try:
-        model = StockpointModel()
+        model = model or StockpointModel()
         probability = float(model.p_stock(frame)[0])
     except (OSError, ValueError, KeyError, RuntimeError) as exc:
         raise HTTPException(503, "Stockout model unavailable. Delivery was rolled back.") from exc
@@ -122,6 +122,7 @@ def _rescore(conn, p, plan):
 
 
 def record_delivery(conn, body, user):
+    conn.execute(text("SELECT pg_advisory_xact_lock_shared(7823462)"))
     payload = body.model_dump(mode="json")
     p = {**payload, "as_of_date": body.as_of_date, "received_id": "RCV-" + body.request_id.hex}
     # Serialize retries and the worst-warehouse rollup for this component.
@@ -187,7 +188,9 @@ def record_delivery(conn, body, user):
     if remaining_plan.loc[remaining_plan.order_id == body.order_id, "outstanding_qty"].sum() != balance:
         raise HTTPException(409, "The remaining shipment quantities need reconciliation. Delivery was rolled back.")
     _rescore(conn, p, remaining_plan)
-    result = dict(order_id=body.order_id, remaining=balance, received=body.units, shipment_id=p["received_id"],
+    job = conn.scalar(text("""INSERT INTO serving.pipeline_jobs(steps,requested_by)
+        VALUES ('["delivery_risk_refresh"]',:user) RETURNING job_id"""), {"user": user})
+    result = dict(job_id=job, order_id=body.order_id, remaining=balance, received=body.units, shipment_id=p["received_id"],
                   on_hand=p["on_hand"], score=p["score"], level=p["level"])
     details = dict(request_id=p["request_id"], request=payload, result=result)
     conn.execute(text("""INSERT INTO serving.audit_log(user_name,action,details)

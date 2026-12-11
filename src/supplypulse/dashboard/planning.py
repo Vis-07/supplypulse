@@ -138,7 +138,10 @@ def inventory(user, api):
             dcc.Store(id="stock-can-simulate", data="scenarios.run" in (user.get("permissions") or [])),
             dcc.Store(id="stock-can-receive", data="inventory.receive" in (user.get("permissions") or [])),
             dcc.Store(id="delivery-saved"),
+            dcc.Store(id="delivery-refresh-finished"),
+            dcc.Interval(id="delivery-refresh-tick", interval=3000, disabled=True),
             html.Div(id="delivery-result", role="status"),
+            html.Div(id="delivery-refresh-status", role="status"),
             dcc.Store(id="stock-risk"),
             dcc.Tabs(
                 id="stock-tab",
@@ -356,14 +359,33 @@ def register_callbacks(app, api):
         result = api("/v1/inventory/deliveries", method="post", json=payload)
         if "_error" in result:
             return no_update, None, notice(result["_error"])
-        overview = api(url("/v1/overview", warehouse_id=wid, refresh="true"))
-        exposure = overview.get("demand_value_14d_at_high_risk_stockpoints")
-        amount = f"₹{exposure:,.0f}" if exposure is not None else "unavailable"
         unit_label = "unit" if units == 1 else "units"
         message = (f"Recorded {units} {unit_label} for {cid} at {wid} on {context['as_of_date']}. "
-                   f"{lot['order_id']} has {result['remaining']} units outstanding. "
-                   f"Risk {result['score']:.1f}/100 ({result['level']}). Warehouse exposure {amount}.")
-        return context["request_id"], notice(message), None
+                   f"{lot['order_id']} has {result['remaining']} units outstanding.")
+        return {"id": result["job_id"], "warehouse": wid}, notice(message), None
+
+    @app.callback(
+        Output("delivery-refresh-status", "children"), Output("delivery-refresh-tick", "disabled"),
+        Output("delivery-refresh-finished", "data"),
+        Input("delivery-saved", "data"), Input("delivery-refresh-tick", "n_intervals"),
+    )
+    def refresh_status(job, _tick):
+        if not job:
+            return None, True, no_update
+        job_id = job["id"]
+        result = api(f"/v1/inventory/deliveries/refresh/{job_id}")
+        state = result.get("status")
+        if state == "success":
+            overview = api(url("/v1/overview", warehouse_id=job["warehouse"], refresh="true"))
+            exposure = overview.get("demand_value_14d_at_high_risk_stockpoints")
+            amount = f"₹{exposure:,.0f}" if exposure is not None else "unavailable"
+            return notice("Related supplier, warehouse and shipment scores updated. Alert rules checked. "
+                          f"Estimated exposure at {job['warehouse']}: {amount}."), True, job_id
+        if state == "failed":
+            return notice(f"Delivery saved. Risk refresh {job_id} failed after three attempts."), True, no_update
+        if "_error" in result:
+            return notice(f"Checking the status of delivery refresh {job_id}…"), False, no_update
+        return notice("Delivery saved. Updating related risk scores…"), False, no_update
 
     @app.callback(
         Output("stock-component", "options"),
@@ -380,9 +402,10 @@ def register_callbacks(app, api):
         Output("stock-warehouse", "options"),
         Output("stock-warehouse", "value"),
         inputs=dict(cid=Input("stock-component", "value"), saved=Input("delivery-saved", "data"),
+                    finished=Input("delivery-refresh-finished", "data"),
                     initial=State("stock-initial-location", "data"), current_warehouse=State("stock-warehouse", "value")),
     )
-    def locations(cid, initial, current_warehouse, saved=None):
+    def locations(cid, initial, current_warehouse, saved=None, finished=None):
         if not cid:
             return {}, [], None
         risk = api(f"/v1/components/{quote(cid, safe='')}/risk")
@@ -440,6 +463,29 @@ def page_number(sel):
 def shipments(user, api):
     sel = user.get("selection", {})
     page = page_number(sel)
+    if sel.get("order_id") and not (sel.get("component_id") or sel.get("warehouse_id")):
+        order_id = quote(sel["order_id"], safe="")
+        result = api(url(f"/v1/orders/{order_id}/shipments", page=page, page_size=PAGE_SIZE))
+        if "_error" in result:
+            return notice("Shipment history unavailable. Refresh to retry.")
+        order = result.get("order")
+        content = [title("Shipment Monitor", f"Shipment history for {sel['order_id']}.", result.get("as_of_date")),
+                   cohort(sel, "shipments"), link("Back to orders", "orders")]
+        if order:
+            content.append(metrics(("Ordered", fmt(order["qty_ordered"], " units")),
+                                   ("Received", fmt(order["received"], " units")),
+                                   ("Remaining", fmt(order["remaining"], " units"))))
+            rows = [[s["shipment_id"], s["ship_date"][:10], (s.get("promised_arrival") or "Unavailable")[:10],
+                     s["arrived"][:10] if s.get("arrived") else "Awaiting arrival",
+                     "Delivered" if s.get("arrived") else fmt(s["score"], "/100", 1) if s.get("score") is not None
+                     else "Awaiting score"] for s in result["shipments"]]
+            content.append(grid(["Shipment", "Dispatched", "Promised arrival", "Actual arrival", "Delay risk"], rows)
+                           if result["total"] else notice("No dispatch recorded for this order as of the snapshot."))
+            if result["total"] > PAGE_SIZE:
+                content.append(pager("shipments", page, result["total"], sel))
+        else:
+            content.append(notice("Order unavailable in this snapshot."))
+        return html.Div(content, className="planner-workspace planner-shipments")
     args = {k: sel.get(k) for k in ("component_id", "warehouse_id", "order_id")}
     result = api(url("/v1/shipments/in-transit", limit=PAGE_SIZE, page=page, **args))
     if "_error" in result:

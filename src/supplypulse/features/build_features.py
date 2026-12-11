@@ -37,11 +37,8 @@ EVENT_WEIGHT = {"weather": 1.0, "strike": 1.0, "port_closure": 1.0, "supplier_is
 # --------------------------------------------------------------------------- #
 # Loading
 # --------------------------------------------------------------------------- #
-def load_inputs(eng) -> dict[str, pd.DataFrame]:
-    def q(sql, **kw):
-        return pd.read_sql(text(sql), eng, **kw)
-    d = {}
-    d["ship"] = q("""
+def delivery_observations(eng, supplier_id=None):
+    return pd.read_sql(text("""
         WITH reports AS (
           -- Use the first reported receipt, including its then-known promise and lot size.
           -- A later ETA revision must not rewrite an earlier observation.
@@ -65,7 +62,15 @@ def load_inputs(eng) -> dict[str, pd.DataFrame]:
                        THEN o.qty_received END) ELSE r.qty_received END AS qty_received,
                s.mode, s.route_chokepoints::text AS route_chokepoints,s.origin_port
           FROM dwh.fact_orders o JOIN dwh.fact_shipments s USING (order_id)
-          LEFT JOIN reports r USING (shipment_id)""", parse_dates=["po_date", "promised_date", "actual_arrival"])
+          LEFT JOIN reports r USING (shipment_id)
+          WHERE (cast(:sid as text) IS NULL OR o.supplier_id=:sid)"""), eng, params={"sid": supplier_id}, parse_dates=["po_date", "promised_date", "actual_arrival"])
+
+
+def load_inputs(eng) -> dict[str, pd.DataFrame]:
+    def q(sql, **kw):
+        return pd.read_sql(text(sql), eng, **kw)
+    d = {}
+    d["ship"] = delivery_observations(eng)
     d["order_terms"] = q("""
         SELECT o.component_id,o.warehouse_id,o.po_date,r.promised_date,
                greatest(o.po_date,(r.source_updated_at AT TIME ZONE 'UTC')::date) AS known_date
@@ -122,9 +127,7 @@ def _days_since_last_available(dates_avail: pd.Series, D: pd.DatetimeIndex) -> n
 # --------------------------------------------------------------------------- #
 # Supplier-day features
 # --------------------------------------------------------------------------- #
-def build_supplier_features(d: dict, D: pd.DatetimeIndex, open_o: pd.DataFrame) -> pd.DataFrame:
-    ship, sup = d["ship"], d["sup"]
-    sids = sup.supplier_id.tolist()
+def delivery_metrics(ship, sids, D, open_o):
     arr = ship[ship.actual_arrival.notna()].copy()
     plt = (arr.promised_date - arr.po_date).dt.days.clip(lower=1)
     arr["ratio"] = (arr.actual_arrival - arr.po_date).dt.days / plt
@@ -201,6 +204,22 @@ def build_supplier_features(d: dict, D: pd.DatetimeIndex, open_o: pd.DataFrame) 
     for k, v in neutral.items():
         f[k] = _ffill_limit(f[k].replace([np.inf, -np.inf], np.nan), 45, v)
 
+    # ---- label: the supplier performs badly over the next HORIZON days ---------
+    # bad = at least 2 arrivals and >= 40% of them arrive >= SEVERE_DELAY_DAYS late (unknown if < 2 arrivals)
+    def fwd(w):
+        return w[::-1].rolling(HORIZON, min_periods=1).sum()[::-1].shift(-1)
+    f_sev, f_n = fwd(wide("sev", "sum")), fwd(W["n"])
+    y = (f_sev / f_n.where(f_n >= 2) >= 0.4).astype(float).where(f_n >= 2)
+    y.iloc[-HORIZON:] = np.nan
+    f["y_sup_delay_14d"] = y
+
+    return f
+
+
+def build_supplier_features(d: dict, D: pd.DatetimeIndex, open_o: pd.DataFrame) -> pd.DataFrame:
+    ship, sup = d["ship"], d["sup"]
+    sids = sup.supplier_id.tolist()
+    f = delivery_metrics(ship, sids, D, open_o)
     # ---- external context (only available_date <= as-of date) -------------
     wx = d["wx"]
     sev = wx.pivot_table(index="available_date", columns="location_id", values="severe_weather_flag",
@@ -289,15 +308,6 @@ def build_supplier_features(d: dict, D: pd.DatetimeIndex, open_o: pd.DataFrame) 
     gs_stale_arr = _days_since_last_available(d["ind"][d["ind"].indicator_code == "GSCPI"]["available_date"], D)
     f["gscpi"] = pd.DataFrame({s: gs for s in sids}, index=D)
     f["gscpi_stale_days"] = pd.DataFrame({s: gs_stale_arr for s in sids}, index=D)
-
-    # ---- label: the supplier performs badly over the next HORIZON days ---------
-    # bad = at least 2 arrivals and >= 40% of them arrive >= SEVERE_DELAY_DAYS late (unknown if < 2 arrivals)
-    def fwd(w):
-        return w[::-1].rolling(HORIZON, min_periods=1).sum()[::-1].shift(-1)
-    f_sev, f_n = fwd(wide("sev", "sum")), fwd(W["n"])
-    y = (f_sev / f_n.where(f_n >= 2) >= 0.4).astype(float).where(f_n >= 2)
-    y.iloc[-HORIZON:] = np.nan
-    f["y_sup_delay_14d"] = y
 
     out = None
     for name, w in f.items():

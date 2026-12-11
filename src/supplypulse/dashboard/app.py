@@ -1567,7 +1567,7 @@ def save_planner_review(clicks, alert_id, selected_id, outcome, note, refresh):
 def alert_detail(aid, refresh_count=None):
     if aid is None:
         return html.Div([dcc.Store(id="decision-case-id"), html.P("Select an alert from the inbox above.")])
-    ev = api(f"/v1/alerts/{aid}/evidence")
+    ev = api(f"/v1/alerts/{aid}/evidence?include_current=true")
     if failed(ev):
         return html.Div([dcc.Store(id="decision-case-id"), err(ev)])
 
@@ -1684,11 +1684,12 @@ def filter_and_refresh_alerts(status_val, level_val, warehouse, entity, kind, pa
                  else f"#{pinned} · {target['entity_id']} · outside this inbox page")
         opts.append({"label": label, "value": pinned})
     picked = picked if picked in {o["value"] for o in opts} else opts[0]["value"] if opts else None
-    summary = f"Page {page} of {max(1,math.ceil(a['total']/inbox.PAGE_SIZE))} · {a['total']} matching alerts · as of {a.get('age_reference') or 'unknown'}"
+    summary = f"Page {page} of {max(1,math.ceil(a['total']/inbox.PAGE_SIZE))} · {a['total']} matching alerts · as of {a.get('current_as_of') or a.get('age_reference') or 'unknown'}"
     cells = []
     for r in records:
-        ctx = r.get("planning_context") or {}
-        age = inbox.evidence_age(ctx.get("evidence_as_of"), a.get("age_reference"))
+        original = r.get("planning_context") or {}
+        ctx, impact, live = inbox.figures(r)
+        age = inbox.evidence_age(original.get("evidence_as_of"), a.get("age_reference"))
         units = ctx.get("units_at_risk")
         orders = ctx.get("order_ids") or []
         order_names = ", ".join(orders) or ("None recorded" if ctx else "Unrecorded")
@@ -1696,15 +1697,22 @@ def filter_and_refresh_alerts(status_val, level_val, warehouse, entity, kind, pa
         cells.append([
             planning.link(f"#{r['alert_id']}", "alerts", alert_id=r["alert_id"], **selected, page=page if page > 1 else None),
             html.Div([" · ".join(filter(None, [r["entity_id"], r.get("warehouse_id")])),
-                      html.Small("Shadow warning" if r.get("is_shadow") else r.get("display_level", r["new_level"]).title())]),
+                      html.Small(((r.get("current_level") or "unscored").title() + " · Current") if live
+                                 else r["new_level"].title() + " · At issue")]),
             ctx.get("action_by") or ("No projected shortage" if units == 0 else "Unrecorded"), order_cell,
             f"{units:g}" if units is not None else "Unknown", age,
             html.Div([r.get("assigned_owner") or "Unassigned", html.Small(r["status"])]),
-            html.Details([html.Summary(inr(r["expected_loss"]) if r.get("expected_loss") is not None else "Unavailable"),
-                          html.P(ctx.get("assumptions") or "See the assumptions recorded with the alert.")]),
+            html.Details([html.Summary(inr(impact) if impact is not None else "Unavailable"),
+                          html.P(ctx.get("assumptions")),
+                          html.P(f"At issue · Act by {original.get('action_by') or '—'} · "
+                                 f"Units at risk {original.get('units_at_risk') if original.get('units_at_risk') is not None else '—'} · "
+                                 f"Impact {inr(r['expected_loss']) if r.get('expected_loss') is not None else 'Unavailable'}")
+                          if live else None]),
         ])
     tbl = html.Div([html.P(summary), planning.grid(
-        ["Alert", "Case", "Act by", "Purchase orders", "Units at risk", "Evidence age", "Owner / status", "Impact (INR)"], cells)])
+        ["Alert", "Case", "Act by", "Purchase orders", "Units at risk", "Original evidence age", "Owner / status", "Impact (INR)"], cells)])
+    if records:
+        df["expected_loss"] = [inbox.figures(row)[1] for row in records]
     grouped_df = _group_alerts_by_supplier(df, a.get("age_reference"))
     grouped_tbl = table(grouped_df, ["supplier_id","open_alerts","total_alerts","high_or_critical","oldest_alert","max_age_days","largest_case_inr"],20)
     prof = _get_session_user()

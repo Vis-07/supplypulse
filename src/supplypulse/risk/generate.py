@@ -222,7 +222,8 @@ def evaluate_supplier_alerts(alerts: pd.DataFrame, eng, t0: pd.Timestamp, eval_p
 
 
 def _backup(sup: pd.DataFrame, sid: str) -> str | None:
-    return sup.backup_supplier_id.get(sid)
+    backup = sup.backup_supplier_id.get(sid)
+    return None if pd.isna(backup) else backup
 
 
 def _component_economics(eng, s, unit_cost, criticality, backup, schedule=None):

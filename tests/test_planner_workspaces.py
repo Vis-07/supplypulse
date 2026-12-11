@@ -171,7 +171,7 @@ def test_decision_history_entry_contains_persisted_context(monkeypatch):
         if path.endswith("/history"):
             return {"scope": "my_decisions", "history": [{"action": "acknowledge", "user_name": "rehearsal planner",
                     "zoned_event_time": "2026-11-30T15:00:00Z", "details": {"note": "Confirm backup capacity."}}]}
-        if path.endswith("/evidence"):
+        if path.split("?")[0].endswith("/evidence"):
             return {"alert": {"alert_id": 1355, "entity_type": "component", "entity_id": "C246", "warehouse_id": "W01"}}
         return {}
 

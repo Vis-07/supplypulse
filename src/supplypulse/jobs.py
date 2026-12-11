@@ -1,5 +1,6 @@
 """Durable API pipeline requests, serialized across worker replicas by PostgreSQL."""
 import json
+import logging
 import time
 
 from supplypulse.db import get_connection
@@ -28,6 +29,8 @@ def work_once(*, check_recovery=False):
                 return False
             # The global worker lock proves no prior worker remains alive. Do not
             # blindly replay potentially partially completed side effects.
+            cur.execute("""UPDATE serving.pipeline_jobs SET status='queued' WHERE status='running'
+                           AND steps='["delivery_risk_refresh"]'::jsonb""")
             cur.execute("UPDATE serving.pipeline_jobs SET status='failed',ended_at=now(), "
                         "result='{\"error\":\"Worker interrupted; inspect pipeline runs before retrying\"}'::jsonb "
                         "WHERE status='running'")
@@ -42,6 +45,25 @@ def work_once(*, check_recovery=False):
             jid, steps = row
             cur.execute("UPDATE serving.pipeline_jobs SET status='running',started_at=now() WHERE job_id=%s", (jid,))
         conn.commit()
+        if steps == ["delivery_risk_refresh"]:
+            from sqlalchemy import text
+
+            from supplypulse.db import get_engine
+            from supplypulse.risk.delivery_refresh import refresh_delivery
+            try:
+                with get_engine().begin() as tx:
+                    result = refresh_delivery(tx, jid)
+                    tx.execute(text("""UPDATE serving.pipeline_jobs SET status='success',ended_at=now(),
+                        result=cast(:result AS jsonb) WHERE job_id=:id"""), {"result": json.dumps(result), "id": jid})
+            except Exception:
+                logging.exception("Delivery risk refresh failed for job %s", jid)
+                with conn.cursor() as cur:
+                    cur.execute("""UPDATE serving.pipeline_jobs SET
+                        result=jsonb_build_object('attempts',coalesce((result->>'attempts')::int,0)+1),
+                        status=CASE WHEN coalesce((result->>'attempts')::int,0)<2 THEN 'queued' ELSE 'failed' END,
+                        ended_at=now() WHERE job_id=%s""", (jid,))
+                conn.commit()
+            return True
         try:
             result = run(steps)
         except Exception as exc:

@@ -61,4 +61,21 @@ def build_router(require_permission, q, rec, latest):
         )
         return {"as_of_date": str(date) if date else None, **rec(totals)[0], "orders": rec(rows)}
 
+    @router.get("/orders/{order_id}/shipments")
+    def order_shipments(order_id: str, page: int = Query(1, ge=1), page_size: int = Query(20, ge=1, le=100),
+                        user=Depends(require_permission("shipments.read"))):
+        date = q("SELECT max(date) AS snapshot FROM dwh.fact_inventory_daily").iloc[0]["snapshot"]
+        orders = rec(q("""SELECT order_id,component_id,warehouse_id,qty_ordered,coalesce(qty_received,0) AS received,
+                           greatest(qty_ordered-coalesce(qty_received,0),0) AS remaining
+                           FROM dwh.fact_orders WHERE order_id=:oid AND po_date<=:d""", oid=order_id, d=date))
+        base = " FROM dwh.fact_shipments s WHERE s.order_id=:oid AND s.ship_date<=:d"
+        total = int(q("SELECT count(*) AS n" + base, oid=order_id, d=date).iloc[0]["n"])
+        rows = q("""SELECT s.shipment_id,s.ship_date,s.promised_arrival,
+                     CASE WHEN s.actual_arrival<=:d THEN s.actual_arrival END AS arrived,
+                     (SELECT r.score FROM serving.risk_scores_shipment r WHERE r.shipment_id=s.shipment_id
+                      AND r.as_of_date=:d AND (s.actual_arrival IS NULL OR s.actual_arrival>:d)) AS score""" + base +
+                 " ORDER BY s.ship_date DESC,s.shipment_id LIMIT :size OFFSET :skip",
+                 oid=order_id, d=date, size=page_size, skip=(page-1)*page_size)
+        return {"order": orders[0] if orders else None, "shipments": rec(rows), "total": total, "as_of_date": str(date)}
+
     return router

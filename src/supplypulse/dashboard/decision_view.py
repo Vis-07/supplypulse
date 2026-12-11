@@ -4,6 +4,7 @@ from urllib.parse import urlencode
 import plotly.graph_objects as go
 from dash import dcc, html
 
+from supplypulse.dashboard.planning import fmt, pct
 from supplypulse.formatting import inr
 from supplypulse.risk.prescriptive import METHOD, NO_COSTED_OPTION
 
@@ -140,15 +141,14 @@ def alert_header(alert, summary=None, can_simulate=False):
         basis = "Cost assumptions unavailable for this alert."
     units = plan.get("units_at_risk")
     unit_label = f"{units:g}" if units is not None else "unknown"
-    return html.Div([
-        html.H3(f'{alert["entity_id"]} · {alert.get("warehouse_id") or "Supplier"} · Alert #{alert["alert_id"]}'),
+    original = [
         html.P(summary, className="ops-notice") if summary else None,
         html.P(f'{str(alert.get("as_of_date") or alert.get("created_at", ""))[:10]} · Supplier {supplier or "unavailable"} · '
                f'{alert.get("new_level", "unknown")} risk · {alert.get("status", "unknown")} · {alert.get("assigned_owner") or "Unassigned"}'),
         html.P("Shadow order warning · delivery notifications disabled") if alert.get("is_shadow") else None,
         html.P(plan.get("assumptions")) if component and plan.get("assumptions") else None,
         html.P(f'{alert.get("score", "unavailable")}% of required units lack a timely receipt' if order
-               else f'Risk score {alert.get("score", "unavailable")} / 100'),
+               else f'Risk score {fmt(alert.get("score"), precision=1)} / 100'),
         html.Div([
             html.P(f'Act by {plan.get("action_by") or "unknown"} · Units at risk {unit_label}'),
             html.P("Purchase orders · " + (", ".join(plan.get("order_ids") or []) or "None recorded")),
@@ -164,6 +164,30 @@ def alert_header(alert, summary=None, can_simulate=False):
         html.P(f"{'Estimated loss' if component else 'Estimated material exposure' if plan else 'Estimated exposure'} "
                f"({method})  {inr(loss) if loss is not None else 'unavailable'}"),
         html.Details([html.Summary("Financial assumptions"), html.P(basis)]),
+    ]
+    current = alert.get("current")
+    if current is not None:
+        ctx = current.get("planning_context") or {}
+        units = ctx.get("units_at_risk")
+        deadline = ctx.get("action_by") or ("No projected shortage" if units == 0 else "Unavailable")
+        impact = current.get("expected_loss")
+        body = [
+            html.H4("Current assessment"),
+            html.P(f'{alert.get("current_as_of") or "Date unavailable"} · {(current.get("level") or "Unscored").title()} risk · '
+                   f'{alert.get("status")} · {alert.get("assigned_owner") or "Unassigned"}'),
+            html.P(f'Risk score {fmt(current.get("score"), precision=1)} / 100'),
+            html.P(f'14-day stockout probability {pct(current.get("p_stockout_14d"))} · '
+                   f'Stock cover {fmt(current.get("cover"), " days", 1)}') if component else None,
+            html.P(f'Act by {deadline} · Units at risk {units:g}') if units is not None else html.P(f'Act by {deadline} · Units at risk unavailable'),
+            html.P("Purchase orders · " + (", ".join(ctx.get("order_ids") or []) or ("None outstanding" if ctx else "Unavailable"))),
+            html.P(f'Current estimated impact {inr(impact) if impact is not None else "Unavailable"}'),
+            html.Details([html.Summary("Original alert and evidence at issue"), *original]),
+        ]
+    else:
+        body = [html.H4("Alert at issue"), *original]
+    return html.Div([
+        html.H3(f'{alert["entity_id"]} · {alert.get("warehouse_id") or "Supplier"} · Alert #{alert["alert_id"]}'),
+        *body,
         html.Nav([
             html.A("Compare actions", href="#action-comparison"), html.A("Review evidence", href="#alert-evidence"),
             html.A("Record a decision", href="#record-decision"), html.A("Decision history", href="#decision-history"),

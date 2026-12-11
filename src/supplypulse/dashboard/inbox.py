@@ -22,7 +22,13 @@ def filters(status=None, level=None, warehouse=None, entity=None, kind=None):
 
 
 def fetch(api, selected, page, size=PAGE_SIZE):
-    return api(url("/v1/alerts", **selected, page=page, page_size=size))
+    return api(url("/v1/alerts", **selected, page=page, page_size=size, include_current="true"))
+
+
+def figures(row):
+    live = row["entity_type"] in ("component", "supplier") and row["status"] != "resolved" and not row.get("is_shadow")
+    source = (row.get("current") or {}) if live else row
+    return source.get("planning_context") or {}, source.get("expected_loss"), live
 
 
 def export_all(api, selected):

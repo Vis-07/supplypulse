@@ -10,6 +10,7 @@ from supplypulse.api.deliveries import Delivery, record_delivery
 from supplypulse.api.main import app
 from supplypulse.auth import create_access_token
 from supplypulse.db import get_engine
+from supplypulse.risk.delivery_refresh import refresh_delivery
 from supplypulse.risk.receipts import outstanding_receipts
 
 
@@ -72,3 +73,11 @@ def test_partial_delivery_retry_and_completion(db_ready, monkeypatch):
         assert row.cover_days == pytest.approx(row.on_hand / order["avg_daily_usage"])
         assert row.score == pytest.approx(result["score"])
         assert row.qty_received == row.qty_ordered and row.status == "delivered"
+        with conn.begin_nested():
+            refreshed = refresh_delivery(conn, result["job_id"])
+            assert refreshed["stockpoints"] >= 1 and refreshed["suppliers"] >= 1
+            supplier_run = conn.scalar(text("""SELECT r.scoring_run_id FROM serving.risk_scores_supplier r
+                JOIN dwh.fact_orders o USING(supplier_id) WHERE o.order_id=:order AND r.as_of_date=:day"""),
+                {"order": lot.order_id, "day": day})
+            assert supplier_run
+            assert record_delivery(conn, final, "test") == result
