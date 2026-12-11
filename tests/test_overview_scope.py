@@ -18,11 +18,11 @@ from supplypulse.risk.case_public_context import load_public_context
      (2, 2, 1, 1, 500, (1, 500))],
 )
 def test_stockpoint_coverage_and_price_gaps(total, scored, high, valued, exposure, expected):
-    inventory = dict(total=total, scored=scored, below=0, high=high, valued=valued, exposure=exposure)
+    inventory = dict(total=total, scored=scored, below=0, high=high, valued=valued, exposure=exposure, with_open_alert=0)
     def query(sql, **params):
         if "dim_warehouse" in sql:
             return pd.DataFrame([dict(warehouse_id="W1", warehouse_name="Main")])
-        if "serving.alerts" in sql:
+        if "FROM serving.alerts a" in sql and "with_open_alert" not in sql:
             return pd.DataFrame(columns=["status", "new_level", "entity_type", "n"])
         if "FROM dwh.dim_supplier" in sql:
             return pd.DataFrame([dict(total=2, scored=1, average=14, high=0, directory_total=5)])
@@ -152,6 +152,11 @@ def test_warehouse_totals_match_filtered_alerts_and_inventory(db_ready):
         counts = [client.get("/v1/alerts", params={**params, "level": level, "limit": 1}).json()["total"]
                   for level in ("critical", "high")]
         assert overview["actionable_alerts"] == sum(counts)
+        points = client.get("/v1/overview/stockpoints", params=scope).json()["items"]
+        assert overview["stockpoints_with_open_alerts"] == sum(p["status"] == "open" for p in points)
+        assert overview["actionable_supplier_alerts"] == sum(
+            client.get("/v1/alerts", params={**params, "entity_type": "supplier", "level": level, "limit": 1}).json()["total"]
+            for level in ("critical", "high"))
         page = client.get("/v1/alerts", params={**params, "limit": 5}).json()["alerts"]
         scores = [a["current_score"] for a in page if a["current_score"] is not None]
         assert scores == sorted(scores, reverse=True)

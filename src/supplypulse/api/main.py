@@ -360,6 +360,8 @@ class OverviewResponse(BaseModel):
     demo_scope: dict[str, Any] | None = None
     alerts_by_level: list[dict[str, Any]]
     actionable_alerts: int
+    stockpoints_with_open_alerts: int
+    actionable_supplier_alerts: int
     open_alerts: int = 0
     acknowledged_alerts: int = 0
     snoozed_alerts: int = 0

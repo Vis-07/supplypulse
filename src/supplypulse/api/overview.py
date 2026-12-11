@@ -148,6 +148,11 @@ def overview_metrics(query, records, snapshot, warehouse):
     inventory = query(
         """SELECT count(*) total, count(r.level) scored, count(*) FILTER (WHERE i.on_hand<i.safety_stock) below,
                   count(*) FILTER (WHERE r.level IN ('high','critical')) high,
+                  count(*) FILTER (WHERE r.level IN ('high','critical') AND EXISTS (
+                      SELECT 1 FROM serving.alerts a WHERE a.entity_type='component'
+                        AND a.entity_id=i.component_id AND a.warehouse_id=i.warehouse_id
+                        AND a.status='open' AND NOT a.is_shadow AND a.as_of_date<=i.date
+                  )) with_open_alert,
                   count(i.avg_daily_usage*c.unit_cost) FILTER (WHERE r.level IN ('high','critical')) valued,
                   sum(i.avg_daily_usage*14*c.unit_cost) FILTER (WHERE r.level IN ('high','critical')) exposure
            FROM dwh.fact_inventory_daily i LEFT JOIN dwh.dim_component c USING(component_id)
@@ -176,6 +181,9 @@ def overview_metrics(query, records, snapshot, warehouse):
         "warehouses": locations,
         "alerts_by_level": records(opened),
         "actionable_alerts": int(opened.loc[opened.new_level.isin(["critical", "high"]), "n"].sum()),
+        "stockpoints_with_open_alerts": int(inventory.with_open_alert),
+        "actionable_supplier_alerts": int(opened.loc[(opened.entity_type == "supplier")
+                                                    & opened.new_level.isin(["critical", "high"]), "n"].sum()),
         "open_alerts": int(statuses.get("open", 0)),
         "acknowledged_alerts": int(statuses.get("acknowledged", 0)),
         "snoozed_alerts": int(statuses.get("snoozed", 0)),

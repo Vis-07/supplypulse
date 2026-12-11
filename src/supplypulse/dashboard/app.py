@@ -512,9 +512,12 @@ def page_overview(user_prof: dict):
     if not warehouse and total is not None and o.get("supplier_directory_total", 0) > total:
         supplier_coverage += f" · {o['supplier_directory_total'] - total} directory entries without links"
     cards = html.Dl([
-        metric("Actionable alerts", o.get("actionable_alerts", "Unavailable"), "Open alerts currently high or critical"),
+        metric("Stockpoints with open alerts", o.get("stockpoints_with_open_alerts", "Unavailable"),
+               "High or critical parts at the selected warehouses"),
         metric("Stockpoints at risk", html.Button(planning.fmt(o.get("high_risk_stockpoints")), id="stockpoint-count", n_clicks=0, title="Show high and critical stockpoints", style={"font":"inherit","color":"inherit","border":"none","background":"none","cursor":"pointer","padding":0,"textDecoration":"underline"}) if o.get("high_risk_stockpoints") is not None else "Unavailable", f"High or critical · {risk_coverage}"),
-        metric("Suppliers needing review", supplier_value, supplier_coverage),
+        metric("Suppliers needing review", supplier_value, supplier_coverage +
+               (f" · Open high/critical supplier alerts: {o['actionable_supplier_alerts']}"
+                if not warehouse and "actionable_supplier_alerts" in o else "")),
         metric("Estimated exposure", inr_short(exposure) if exposure is not None else "Unavailable",
                "14 days of demand at high-risk stockpoints"),
     ], className="ov-metrics")
