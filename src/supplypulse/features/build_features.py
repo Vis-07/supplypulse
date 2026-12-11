@@ -336,14 +336,30 @@ def stockpoint_receipt_features(plan: pd.DataFrame, supplier_days: pd.DataFrame)
         max_overdue=("overdue", "max"), inbound_14d=("inb14", "sum")).reset_index()
 
 
-def build_stockpoint_features(d: dict, D: pd.DatetimeIndex, sup_feat: pd.DataFrame,
-                              open_o: pd.DataFrame) -> pd.DataFrame:
-    inv = d["inv"].sort_values(["warehouse_id", "component_id", "date"]).reset_index(drop=True)
-    key = ["component_id", "warehouse_id"]
+def update_inventory_features(inv: pd.DataFrame) -> None:
+    """Refresh inventory and receipt-dependent inputs for batch and individual scores."""
     inv["cover_days"] = inv.on_hand / inv.avg_daily_usage
     inv["inv_vs_safety"] = inv.on_hand / inv.safety_stock.clip(lower=1)
     inv["below_safety"] = (inv.on_hand < inv.safety_stock).astype(int)
 
+    inv["cover_vs_lt"] = inv.cover_days / inv.lead_time_planned
+    for c in ["open_qty", "open_n", "max_overdue", "inbound_14d", "unscheduled_qty", "unknown_qty_orders"]:
+        inv[c] = inv[c].fillna(0)
+    # Preserve the ERP-reported on_order field for reconciliation. The derived position
+    # uses the known outstanding balance of the same lots used by the simulator.
+    inv["pos_cover_days"] = (inv.on_hand + inv.open_qty) / inv.avg_daily_usage
+    inv["pos_vs_rop"] = (inv.on_hand + inv.open_qty) / inv.reorder_point.clip(lower=1)
+
+    mu, sig = inv.dem_mean_28d.fillna(inv.avg_daily_usage), inv.dem_std_28d.fillna(1.0).clip(lower=0.5)
+    z = (inv.on_hand + inv.inbound_14d - mu * HORIZON) / (sig * np.sqrt(HORIZON))
+    inv["stockout_prob_14d"] = 1 - norm.cdf(z)
+    inv["cover_after_inbound"] = (inv.on_hand + inv.inbound_14d) / inv.avg_daily_usage
+
+
+def build_stockpoint_features(d: dict, D: pd.DatetimeIndex, sup_feat: pd.DataFrame,
+                              open_o: pd.DataFrame) -> pd.DataFrame:
+    inv = d["inv"].sort_values(["warehouse_id", "component_id", "date"]).reset_index(drop=True)
+    key = ["component_id", "warehouse_id"]
     # longest contractual / historical planned lead time known on each as_of_date (strictly po_date <= date)
     contract_lt = (
         d["sc"].groupby("component_id")["contract_lead_time_days"].max()
@@ -371,7 +387,6 @@ def build_stockpoint_features(d: dict, D: pd.DatetimeIndex, sup_feat: pd.DataFra
 
     contract_fallback = inv["component_id"].map(contract_lt).astype(float)
     inv["lead_time_planned"] = inv["lead_time_planned"].fillna(contract_fallback).fillna(14.0).clip(lower=1.0)
-    inv["cover_vs_lt"] = inv.cover_days / inv.lead_time_planned
 
     dem = d["dem"].sort_values(["warehouse_id", "component_id", "date"])
     dg = dem.groupby(key).demand_qty
@@ -407,17 +422,7 @@ def build_stockpoint_features(d: dict, D: pd.DatetimeIndex, sup_feat: pd.DataFra
 
     ob = stockpoint_receipt_features(open_o, sf)
     inv = inv.merge(ob, on=key + ["date"], how="left")
-    for c in ["open_qty", "open_n", "max_overdue", "inbound_14d", "unscheduled_qty", "unknown_qty_orders"]:
-        inv[c] = inv[c].fillna(0)
-    # Preserve the ERP-reported on_order field for reconciliation. The derived position
-    # uses the known outstanding balance of the same lots used by the simulator.
-    inv["pos_cover_days"] = (inv.on_hand + inv.open_qty) / inv.avg_daily_usage
-    inv["pos_vs_rop"] = (inv.on_hand + inv.open_qty) / inv.reorder_point.clip(lower=1)
-
-    mu, sig = inv.dem_mean_28d.fillna(inv.avg_daily_usage), inv.dem_std_28d.fillna(1.0).clip(lower=0.5)
-    z = (inv.on_hand + inv.inbound_14d - mu * HORIZON) / (sig * np.sqrt(HORIZON))
-    inv["stockout_prob_14d"] = 1 - norm.cdf(z)
-    inv["cover_after_inbound"] = (inv.on_hand + inv.inbound_14d) / inv.avg_daily_usage
+    update_inventory_features(inv)
 
     # warehouse weather + component attributes
     wxs = d["wx"].pivot_table(index="available_date", columns="location_id", values="severe_weather_flag",

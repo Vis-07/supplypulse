@@ -3,9 +3,11 @@
 import math
 from datetime import date
 from urllib.parse import quote, urlencode
+from uuid import uuid4
 
 import plotly.graph_objects as go
-from dash import Input, Output, State, dcc, html
+from dash import Input, Output, State, dcc, html, no_update
+from dash.exceptions import PreventUpdate
 
 PAGE_SIZE = 20
 
@@ -134,6 +136,9 @@ def inventory(user, api):
             dcc.Store(id="stock-initial-location", data={"component_id": cid or options[0]["value"],
                                                         "warehouse_id": selection.get("warehouse_id")}),
             dcc.Store(id="stock-can-simulate", data="scenarios.run" in (user.get("permissions") or [])),
+            dcc.Store(id="stock-can-receive", data="inventory.receive" in (user.get("permissions") or [])),
+            dcc.Store(id="delivery-saved"),
+            html.Div(id="delivery-result", role="status"),
             dcc.Store(id="stock-risk"),
             dcc.Tabs(
                 id="stock-tab",
@@ -221,7 +226,34 @@ def receipt_schedule(risk, wid):
     ], id="stock-receipt-schedule", className="stock-receipts")
 
 
-def stock_panel(api, cid, wid, risk, can_simulate=False):
+def delivery_form(risk, wid):
+    lots = [lot for lot in risk.get("planned_receipts", [])
+            if lot["warehouse_id"] == wid and (lot.get("outstanding_qty") or 0) > 0]
+    if not lots:
+        return notice("No open purchase order with a confirmed quantity to receive at this warehouse.")
+    options = []
+    for index, lot in enumerate(lots):
+        label = " · ".join(filter(None, [lot["order_id"], lot.get("shipment_id"),
+                                         fmt(lot["outstanding_qty"], " units open")]))
+        options.append({"label": label, "value": index})
+    return html.Section([
+        html.H3("Record delivery"),
+        html.P(f"Add units physically received at {wid} on {risk['as_of_date']}. "
+               "Partial deliveries leave the remaining units on order."),
+        dcc.Store(id="delivery-context", data=dict(request_id=str(uuid4()), lots=lots,
+                  component_id=risk["component_id"], warehouse_id=wid, as_of_date=risk["as_of_date"])),
+        html.Div([
+            field("Purchase order / shipment", dcc.Dropdown(
+                id="delivery-lot", options=options, value=0 if len(lots) == 1 else None,
+                placeholder="Select an open order", clearable=False)),
+            field("Units received", dcc.Input(id="delivery-units", type="number", min=1, step=1)),
+            html.Button("Record delivery", id="delivery-submit", n_clicks=0, className="sp-btn sp-btn-primary"),
+        ], className="ops-controls delivery-controls"),
+        html.Div(id="delivery-error", role="alert"),
+    ])
+
+
+def stock_panel(api, cid, wid, risk, can_simulate=False, can_receive=False):
     if not risk or risk.get("component_id") != cid:
         return notice("Waiting for the selected component.")
     r = next((r for r in risk.get("stockpoints", []) if r["warehouse_id"] == wid), None)
@@ -279,6 +311,7 @@ def stock_panel(api, cid, wid, risk, can_simulate=False):
                 ), id="stock-metrics"),
                 receipt_schedule(risk, wid),
             ], className="stock-summary"),
+            delivery_form(risk, wid) if can_receive else None,
             chart,
             score_history,
             html.Details([html.Summary("Model details"),
@@ -300,6 +333,39 @@ def stock_panel(api, cid, wid, risk, can_simulate=False):
 
 def register_callbacks(app, api):
     @app.callback(
+        Output("delivery-saved", "data"), Output("delivery-result", "children"), Output("delivery-error", "children"),
+        Input("delivery-submit", "n_clicks"), State("delivery-context", "data"),
+        State("delivery-lot", "value"), State("delivery-units", "value"),
+        State("stock-component", "value"), State("stock-warehouse", "value"),
+        running=[(Output("delivery-submit", "disabled"), True, False)], prevent_initial_call=True,
+    )
+    def receive(clicks, context, index, units, cid, wid):
+        if not clicks:
+            raise PreventUpdate
+        if context["component_id"] != cid or context["warehouse_id"] != wid:
+            return no_update, None, notice("Selection changed. Check the order and try again.")
+        if index is None:
+            return no_update, None, notice("Select a purchase order first.")
+        lot = context["lots"][index]
+        maximum = int(lot["outstanding_qty"])
+        if not isinstance(units, int) or not 1 <= units <= maximum:
+            return no_update, None, notice(f"Enter a whole number from 1 to {maximum}.")
+        payload = {key: context[key] for key in ("component_id", "warehouse_id", "as_of_date", "request_id")}
+        payload.update(order_id=lot["order_id"], shipment_id=lot.get("shipment_id"),
+                       outstanding_qty=maximum, units=units)
+        result = api("/v1/inventory/deliveries", method="post", json=payload)
+        if "_error" in result:
+            return no_update, None, notice(result["_error"])
+        overview = api(url("/v1/overview", warehouse_id=wid, refresh="true"))
+        exposure = overview.get("demand_value_14d_at_high_risk_stockpoints")
+        amount = f"₹{exposure:,.0f}" if exposure is not None else "unavailable"
+        unit_label = "unit" if units == 1 else "units"
+        message = (f"Recorded {units} {unit_label} for {cid} at {wid} on {context['as_of_date']}. "
+                   f"{lot['order_id']} has {result['remaining']} units outstanding. "
+                   f"Risk {result['score']:.1f}/100 ({result['level']}). Warehouse exposure {amount}.")
+        return context["request_id"], notice(message), None
+
+    @app.callback(
         Output("stock-component", "options"),
         Input("stock-component", "search_value"),
         State("stock-component", "value"),
@@ -313,11 +379,10 @@ def register_callbacks(app, api):
         Output("stock-risk", "data"),
         Output("stock-warehouse", "options"),
         Output("stock-warehouse", "value"),
-        Input("stock-component", "value"),
-        State("stock-initial-location", "data"),
-        State("stock-warehouse", "value"),
+        inputs=dict(cid=Input("stock-component", "value"), saved=Input("delivery-saved", "data"),
+                    initial=State("stock-initial-location", "data"), current_warehouse=State("stock-warehouse", "value")),
     )
-    def locations(cid, initial, current_warehouse):
+    def locations(cid, initial, current_warehouse, saved=None):
         if not cid:
             return {}, [], None
         risk = api(f"/v1/components/{quote(cid, safe='')}/risk")
@@ -329,6 +394,8 @@ def register_callbacks(app, api):
         if requested and requested not in available:
             options.append({"value": requested, "label": f"{requested} (no current score)"})
         preferred = current_warehouse if current_warehouse in stocked else None
+        if saved and preferred:
+            return risk, options, preferred
         return risk, options, requested or preferred or next(iter(stocked), None)
 
     @app.callback(
@@ -338,15 +405,16 @@ def register_callbacks(app, api):
         Input("stock-warehouse", "value"),
         Input("stock-risk", "data"),
         State("stock-can-simulate", "data"),
+        State("stock-can-receive", "data"),
     )
-    def stock_view(tab, cid, wid, risk, can_simulate):
+    def stock_view(tab, cid, wid, risk, can_simulate, can_receive):
         if not cid:
             return notice("Choose a component.")
         if tab == "forecast":
             return forecast_panel(api, cid, wid)
         if risk and "_error" in risk:
             return notice("Stock data unavailable. Refresh to retry.")
-        return stock_panel(api, cid, wid, risk, can_simulate)
+        return stock_panel(api, cid, wid, risk, can_simulate, can_receive)
 
 
 def pager(page, number, total, sel, size=PAGE_SIZE):

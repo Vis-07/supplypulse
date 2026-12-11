@@ -1176,7 +1176,7 @@ def build_workspace_shell(user_prof: dict, active_page: str) -> html.Div:
 # ----------------------------------------------------------------------------- App Initialization & Security
 app = Dash(__name__, suppress_callback_exceptions=True, title="SupplyPulse | Enterprise Supply Chain Intelligence")
 
-planning.register_callbacks(app, lambda path: api(path))
+planning.register_callbacks(app, lambda path, **kwargs: api(path, **kwargs))
 warehouse_work.register(app, api)
 app.clientside_callback(
     """function(iso) {

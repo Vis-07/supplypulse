@@ -6,6 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy import text
 
+from supplypulse.api.deliveries import Delivery, record_delivery
 from supplypulse.db import get_engine
 from supplypulse.risk.planning_context import stock_plan
 from supplypulse.risk.receipts import outstanding_receipts
@@ -66,6 +67,13 @@ def current_coverage(conn, component, warehouse, promises):
 
 def build_router(permission, get_alert, invalidate):
     router = APIRouter()
+
+    @router.post("/inventory/deliveries")
+    def receive(body: Delivery, user=Depends(permission("inventory.receive"))):
+        with get_engine().begin() as conn:
+            result = record_delivery(conn, body, user.user)
+        invalidate()
+        return result
 
     @router.post("/alerts/{aid}/claim")
     def claim(aid: int, user=Depends(permission("alerts.acknowledge"))):

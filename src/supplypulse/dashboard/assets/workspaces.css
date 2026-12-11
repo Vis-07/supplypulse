@@ -32,6 +32,9 @@
   gap: 12px; border: 0; padding: 14px; background: var(--mist);
 }
 .planner-workspace .ops-field { min-width: 0; }
+.delivery-controls .ops-field:first-child { flex: 3 1 22rem; }
+.delivery-controls #delivery-units { box-sizing: border-box; }
+#delivery-error .ops-notice { background: #fff3e9; color: #85370d; border-color: #c46021; }
 .planner-workspace .ops-field label, .planner-workspace .planner-select-label {
   display: block; margin: 0 0 6px; color: var(--ink); font-size: 14px; font-weight: 600;
 }

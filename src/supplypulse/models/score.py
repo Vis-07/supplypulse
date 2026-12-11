@@ -34,23 +34,38 @@ log = logging.getLogger("supplypulse.score")
 FIRST_SCORED_DAY = 120      # earlier days lack a 90-120 day history for the baselines
 
 
-class Models:
-    """Loads every saved model once."""
+class StockpointModel:
+    """Load only the verified inventory predictor for receipt-time scoring."""
 
     def __init__(self):
         from supplypulse.models.bundles import active_directory, verify
-        from supplypulse.models.provenance import identity, stockpoint_version
+        from supplypulse.models.provenance import stockpoint_version
         directory = active_directory(MODEL_DIR)
         if (directory / "manifest.json").exists():
             verify(directory)
         self.directory = directory
-        def xgb(name):
-            m = XGBClassifier()
-            m.load_model(directory / f"{name}_xgb.json")
-            return m
-        self.stock = xgb("stockpoint")
+        self.version = stockpoint_version(directory)
+        self.stock = self._load_xgb("stockpoint")
         self.stock_cal = joblib.load(directory / "stockpoint_calibrator.joblib")
-        self.stock_feats = json.load(open(directory / "stockpoint_features.json"))
+        self.stock_feats = json.loads((directory / "stockpoint_features.json").read_text())
+
+    def _load_xgb(self, name):
+        model = XGBClassifier()
+        model.load_model(self.directory / f"{name}_xgb.json")
+        return model
+
+    def p_stock(self, df):
+        return self.stock_cal.predict(self.stock.predict_proba(df[self.stock_feats])[:, 1])
+
+
+class Models(StockpointModel):
+    """Loads every saved model once."""
+
+    def __init__(self):
+        from supplypulse.models.provenance import identity
+
+        super().__init__()
+        directory = self.directory
         self.sup_feats = json.load(open(directory / "supplier_features.json"))
         self.sup_model_type = "xgb"
         self.sup_lr_bundle = None
@@ -66,7 +81,7 @@ class Models:
             except Exception:
                 self.sup_model_type = "xgb"
         if self.sup_model_type == "xgb":
-            self.sup = xgb("supplier")
+            self.sup = self._load_xgb("supplier")
             self.sup_cal = joblib.load(directory / "supplier_calibrator.joblib")
 
         # Shipment delay model: Load Logistic Regression champion if available, else XGBoost
@@ -97,7 +112,7 @@ class Models:
                 log.warning("Failed loading LR shipment bundle (%s); falling back to XGBoost", e)
 
         if self.ship_model_type == "xgb":
-            self.ship = xgb("shipment")
+            self.ship = self._load_xgb("shipment")
             self.ship_cal = joblib.load(directory / "shipment_calibrator.joblib")
 
         a = joblib.load(directory / "anomaly_iforest.joblib")
@@ -108,9 +123,8 @@ class Models:
             "supplier": identity("supplier", self.sup_model_type, directory),
             "shipment": identity("shipment", self.ship_model_type, directory),
         }
-        self.provenance["stockpoint"]["model_version"] = stockpoint_version(directory)
+        self.provenance["stockpoint"]["model_version"] = self.version
 
-    def p_stock(self, df): return self.stock_cal.predict(self.stock.predict_proba(df[self.stock_feats])[:, 1])
     def p_sup(self, df):
         if self.sup_model_type == "lr" and self.sup_lr_bundle:
             pipe = self.sup_lr_bundle["pipeline"]
