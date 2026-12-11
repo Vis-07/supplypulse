@@ -116,7 +116,9 @@
 .ov-dashboard .ov-table-wrap thead th { font-size: 12px; font-weight: 650; white-space: nowrap; padding-block: 9px; }
 .ov-dashboard .ov-table-wrap tbody tr { border-top: 1px solid #e3ebec; }
 .ov-dashboard .ov-table-wrap tbody tr:hover { background: #f7faf9; }
-.ov-dashboard .ov-table-wrap tbody th { width: 30%; font-weight: 550; }
+.ov-dashboard .ov-table-wrap tbody th { width: 24%; min-width: 150px; font-weight: 550; }
+.ov-dashboard .ov-score .ov-severity { margin-left: 8px; }
+.ov-dashboard .ov-queue-head small { color: var(--ov-muted); font-size: 12px; }
 .ov-dashboard .ov-table-wrap small { display: block; color: var(--ov-muted); font-size: 12px; font-weight: 450; margin-top: 3px; }
 .ov-dashboard .ov-table-wrap strong { font-weight: 650; }
 .ov-dashboard .ov-severity { display: inline-flex; gap: 6px; align-items: center; color: #4b6371; font-weight: 600; }

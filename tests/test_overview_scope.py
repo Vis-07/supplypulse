@@ -41,11 +41,13 @@ def test_overview_scopes_failures_and_saved_queue(monkeypatch):
     def api(path):
         paths.append(path)
         if path.startswith("/v1/overview"):
-            return {"warehouses": [{"warehouse_id": "W1", "warehouse_name": "Main"}]}
+            return {"as_of_date": "2026-01-03", "warehouses": [{"warehouse_id": "W1", "warehouse_name": "Main"}]}
         if path.startswith("/v1/alerts"):
             return {"alerts": [{"alert_id": 43, "entity_id": "C17", "entity_type": "component", "entity_name": "Pressure seal",
-                                "warehouse_id": "W1", "new_level": "high", "score": 80, "expected_loss": None}],
-                    "age_reference": "2026-01-01"} if available else {"_error": "offline"}
+                                "warehouse_id": "W1", "new_level": "high", "score": 70.7, "expected_loss": 900,
+                                "as_of_date": "2026-01-01", "tti_days": 1.9,
+                                "current": {"score": 78, "level": "critical", "cover": 0, "expected_loss": 123}}],
+                    "age_reference": "2026-01-03", "current_as_of": "2026-01-03"} if available else {"_error": "offline"}
         return {}
 
     monkeypatch.setattr(app, "api", api)
@@ -55,10 +57,13 @@ def test_overview_scopes_failures_and_saved_queue(monkeypatch):
         view = str(app.page_overview(profile))
         assert "Pressure seal" in view and "Investigate" in view
         assert "/v1/overview?warehouse_id=W1&refresh=true" in paths
-        assert "/v1/alerts?status=open&limit=5&warehouse_id=W1" in paths
+        assert "/v1/alerts?status=open&limit=5&warehouse_id=W1&current_as_of=2026-01-03" in paths
+        assert all(value in view for value in ("70.7", "78.0", "Critical", "0.0 days", "₹123", "2026-01-01"))
+        assert "1.9 days" not in view and "₹900" not in view
         available = False
         view = str(app.page_overview(profile))
         assert "Last successful queue loaded" in view and "Pressure seal" in view and "No open alerts" not in view
+        assert "78.0" in view and "0.0 days" in view
         for other in ({**profile, "selection": {}}, {**profile, "user": "other"}):
             view = str(app.page_overview(other))
             assert "Alert queue unavailable" in view and "Pressure seal" not in view

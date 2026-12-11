@@ -434,7 +434,8 @@ def page_overview(user_prof: dict):
     if str(sm.get("_error", "")).startswith("404:"):
         sm = {}
     dq = api("/v1/dq/status")
-    top_alerts = api(planning.url("/v1/alerts", status="open", limit=5, warehouse_id=warehouse))
+    top_alerts = api(planning.url("/v1/alerts", status="open", limit=5, warehouse_id=warehouse,
+                                  current_as_of=o.get("as_of_date")))
     session_data = session if has_request_context() and _get_session_token() else None
     if warehouse and warehouse not in {r["warehouse_id"] for r in o.get("warehouses", [])} and not failed(top_alerts):
         # Unknown scope on this read must never overwrite a previously verified queue.

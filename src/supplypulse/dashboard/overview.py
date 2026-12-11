@@ -33,36 +33,37 @@ def metric(label, value, detail):
 
 def priority_queue(snapshot, current, warehouse):
     alerts = (snapshot or {}).get("alerts", [])
+    day = (snapshot or {}).get("current_as_of")
     rows = []
     for alert in alerts:
         entity = alert["entity_id"]
         component = alert.get("entity_type") == "component"
-        level = str(alert.get("new_level") or "unknown").lower()
-        amount = alert.get("expected_loss")
-        score = alert.get("score")
-        cover = planning.fmt(alert.get("tti_days"), " days", 1) if component else "No stock-cover estimate"
-        if alert.get("entity_type") == "supplier":
-            point = alert.get("supplier_stock_cover")
-            if point:
-                cover = [planning.fmt(point["days"], " days", 1),
-                         html.Small(f"Lowest measured · {point['component_id']} · {point['warehouse_id']}")]
-            else:
-                cover = "No measurable linked stock on alert date"
+        point = alert.get("current") or {}
+        level = point.get("level")
+        amount = point.get("expected_loss")
+        score = point.get("score")
+        cover = [planning.fmt(point.get("cover"), " days", 1)]
+        if not component and point.get("component_id"):
+            cover.append(html.Small(f"Lowest · {point['component_id']} · {point['warehouse_id']}"))
+        issued = (alert.get("as_of_date") or "")[:10]
+        original = (alert.get("new_level") or "unknown").title()
         rows.append(html.Tr([
             html.Th([html.Strong(alert.get("entity_name") or entity),
                      html.Small(f"{entity} · {alert.get('warehouse_id') or 'Portfolio'}")], scope="row"),
-            html.Td(html.Span(level.title(), className=f"ov-severity ov-{level}")),
-            html.Td([planning.fmt(score, precision=1),
+            html.Td([planning.fmt(alert.get("score"), precision=1), f" · {original}", html.Small(issued)]),
+            html.Td([html.Strong(planning.fmt(score, precision=1)),
+                     html.Span(level.title(), className=f"ov-severity ov-{level}") if level else None,
                      html.Meter(value=score, min=0, max=100, title="Risk score out of 100") if score is not None else None],
                     className="ov-score"),
             html.Td([html.Strong(inr_short(amount) if amount is not None else "Unavailable"),
                      html.Small("Stockout loss" if component else "Supplier exposure")]),
-            html.Td(cover, title=f"Stock on hand divided by daily usage on {alert.get('as_of_date') or 'the alert date'}"),
+            html.Td(cover, title="Stock on hand divided by average daily usage"),
             html.Td(dcc.Link("Investigate", href=f"/app/alerts?alert_id={alert['alert_id']}", className="ov-link")),
         ]))
     inbox = planning.url("/app/alerts", status="open", warehouse_id=warehouse)
     return html.Section([
-        html.Div([html.H3("Priority alerts"),
+        html.Div([html.Div([html.H3("Priority alerts"),
+                            html.Small(f"Current figures as of {day}" if day else "Current figures unavailable")]),
                   dcc.Link("Open alert inbox", href=inbox, className="ov-link")], className="ov-queue-head"),
         html.Div([html.Strong("Alert queue unavailable."),
                   html.P(f"Last successful queue loaded {snapshot['loaded_at']} · data as of "
@@ -71,7 +72,8 @@ def priority_queue(snapshot, current, warehouse):
                  className="ov-notice", role="alert") if not current else None,
         html.Div(html.Table([
             html.Thead(html.Tr([html.Th(t, scope="col") for t in
-                               ("Entity", "Severity", "Score / 100", "Estimated impact", "Stock cover", "Action")])),
+                               ("Entity", "Original score / 100", "Current score / 100", "Current estimated impact",
+                                "Current stock cover", "Action")])),
             html.Tbody(rows),
         ]), className="ov-table-wrap", tabIndex=0) if rows else
         html.P("No open alerts in this view.", className="ov-empty") if current else None,
@@ -86,9 +88,10 @@ def queue_snapshot(response, warehouse, owner, session_data):
     if response.get("_error") or not isinstance(response.get("alerts"), list):
         return snapshots.get(key), False
     fields = ("alert_id", "entity_id", "entity_type", "entity_name", "warehouse_id", "new_level", "score",
-              "expected_loss", "confirmed_signals", "tti_days", "recommended_action", "supplier_stock_cover", "as_of_date")
+              "current", "confirmed_signals", "recommended_action", "as_of_date")
     snapshot = {
         "as_of_date": response.get("age_reference"),
+        "current_as_of": response.get("current_as_of"),
         "loaded_at": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC"),
         "alerts": [{k: r.get(k) for k in fields} for r in response["alerts"][:4]],
     }

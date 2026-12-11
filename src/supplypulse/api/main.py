@@ -1458,6 +1458,7 @@ def _get_alert_or_404(alert_id: int) -> dict:
 @v1_router.get("/alerts")
 def alerts(
     response: Response,
+    current_as_of: date | None = None,
     status: str | None = None,
     level: str | None = None,
     entity_type: str | None = None,
@@ -1514,13 +1515,19 @@ def alerts(
     response.headers["X-Total-Count"] = str(total_count)
     age_reference = (date.today() if get_settings().environment == "production"
                      else q("SELECT max(date) d FROM dwh.fact_inventory_daily").d.iloc[0])
+    items = [canonical_alert(item) for item in rec(df)]
+    if current_as_of:
+        from supplypulse.api.overview import attach_current_metrics
+        with ENG.connect().execution_options(isolation_level="REPEATABLE READ") as conn:
+            attach_current_metrics(conn, items, current_as_of, warehouse_id)
     return {
         "total": total_count,
         "page": page,
         "page_size": actual_limit,
         "count": len(df),
         "age_reference": str(age_reference) if pd.notna(age_reference) else None,
-        "alerts": [canonical_alert(item) for item in rec(df)],
+        "current_as_of": current_as_of,
+        "alerts": safe(items) if current_as_of else items,
     }
 
 

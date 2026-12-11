@@ -2,6 +2,71 @@
 
 import pandas as pd
 from fastapi import HTTPException
+from sqlalchemy import text
+
+from supplypulse.risk.planning_context import stock_plan, supplier_context
+from supplypulse.risk.prescriptive import calculate_expected_loss
+from supplypulse.risk.receipts import outstanding_receipts
+
+
+def attach_current_metrics(conn, alerts, day, warehouse):
+    """Revalue an overview page on one inventory date without changing issued alerts."""
+    if not alerts:
+        return
+    inventory = pd.read_sql(text("""
+        SELECT i.date,i.component_id,i.warehouse_id,i.on_hand,i.avg_daily_usage,
+               c.unit_cost,c.criticality,r.score,r.level,r.p_stockout_14d,
+               i.on_hand::float / NULLIF(i.avg_daily_usage,0) AS cover
+        FROM dwh.fact_inventory_daily i
+        LEFT JOIN dwh.dim_component c USING(component_id)
+        LEFT JOIN serving.risk_scores_stockpoint r
+          ON (r.component_id,r.warehouse_id,r.as_of_date)=(i.component_id,i.warehouse_id,i.date)
+        WHERE i.date=:day AND (CAST(:wh AS text) IS NULL OR i.warehouse_id=:wh)
+    """), conn, params={"day": day, "wh": warehouse})
+    points = {(r.component_id, r.warehouse_id): r for r in inventory.itertuples()}
+    receipts = outstanding_receipts(conn, day, warehouse_id=warehouse)
+    suppliers = {}
+    ids = [a["entity_id"] for a in alerts if a["entity_type"] == "supplier"]
+    if ids:
+        rows = conn.execute(text("""
+            SELECT s.supplier_id,r.score,r.level,p.component_id,p.warehouse_id,p.days
+            FROM dwh.dim_supplier s LEFT JOIN serving.risk_scores_supplier r
+              ON r.supplier_id=s.supplier_id AND r.as_of_date=:day
+            LEFT JOIN LATERAL (
+                SELECT i.component_id,i.warehouse_id,i.on_hand::float/i.avg_daily_usage AS days
+                FROM dwh.fact_inventory_daily i JOIN dwh.supplier_components sc USING(component_id)
+                WHERE sc.supplier_id=s.supplier_id AND i.date=:day AND i.on_hand IS NOT NULL
+                  AND i.avg_daily_usage>0 AND (CAST(:wh AS text) IS NULL OR i.warehouse_id=:wh)
+                ORDER BY days,i.component_id,i.warehouse_id LIMIT 1
+            ) p ON true WHERE s.supplier_id=ANY(:ids)
+        """), {"ids": ids, "day": day, "wh": warehouse})
+        suppliers = {r.supplier_id: r for r in rows}
+
+    for alert in alerts:
+        entity = alert["entity_id"]
+        current = alert["current"] = {}
+        if alert["entity_type"] == "supplier":
+            supplier = suppliers.get(entity)
+            if supplier:
+                _, value = supplier_context(day, entity, receipts, inventory)
+                current.update(score=supplier.score, level=supplier.level, expected_loss=value,
+                               cover=supplier.days, component_id=supplier.component_id,
+                               warehouse_id=supplier.warehouse_id)
+        elif alert["entity_type"] == "component":
+            wh = alert["warehouse_id"]
+            point = points.get((entity, wh))
+            if point is None:
+                continue
+            current.update(score=point.score, level=point.level, cover=point.cover)
+            inputs = (point.on_hand, point.avg_daily_usage, point.unit_cost, point.p_stockout_14d)
+            if (any(pd.isna(v) or v < 0 for v in inputs) or point.p_stockout_14d > 1
+                    or point.criticality not in ("A", "B", "C")):
+                continue
+            lots = receipts[(receipts.component_id == entity) & (receipts.warehouse_id == wh)]
+            plan = stock_plan(day, point.on_hand, point.avg_daily_usage, lots)
+            loss = calculate_expected_loss(point.p_stockout_14d, plan.avg_daily_usage, plan.on_hand,
+                                           point.unit_cost, point.criticality, plan=plan)
+            current["expected_loss"] = loss["expected_loss_inr"]
 
 
 def demo_scope(query, snapshot):
