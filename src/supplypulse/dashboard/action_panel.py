@@ -15,7 +15,8 @@ def action_panel(action, deliveries, can_edit):
     return html.Details([
         html.Summary("Implementation tracking and delivery receipts"),
         html.P(action["_error"], role="alert") if "_error" in action else html.P([
-            "Current state: ", html.Strong(state.replace("_", " ")),
+            "Current state: ", html.Strong("Awaiting proposal" if state == "proposed" and not action.get("proposal_version")
+                                            else state.replace("_", " ")),
         ]),
         html.P("A manager must approve an action before implementation can be assigned.") if state == "proposed" else None,
         html.Dl([html.Div([html.Dt(label), html.Dd(value)]) for label, value in fields if value is not None]),

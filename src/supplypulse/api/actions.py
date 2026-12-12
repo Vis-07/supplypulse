@@ -6,6 +6,7 @@ from typing import Literal
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
+from supplypulse.api.proposals import rows
 from supplypulse.auth import get_permissions_for_role
 from supplypulse.db import get_connection
 
@@ -41,6 +42,10 @@ def build_router(require_permission, get_alert, audit):
                 cur.execute("SELECT * FROM serving.mitigation_actions WHERE alert_id=%s", (alert_id,))
                 row = cur.fetchone()
                 current = dict(zip([d[0] for d in cur.description], row)) if row else {"state": "proposed", "alert_id": alert_id}
+                if current.get("proposal_version") and user.role in ("planner", "manager", "admin"):
+                    cur.execute("""SELECT * FROM serving.mitigation_proposals WHERE alert_id=%s
+                                   ORDER BY revision DESC""", (alert_id,))
+                    current["revisions"] = rows(cur)
                 allowed = TRANSITIONS.get(current["state"], ()) if "alerts.acknowledge" in get_permissions_for_role(user.role) else ()
                 current["next_states"] = [state for state in allowed if state != "verified_complete" or user.role in ("manager", "admin")]
                 return current

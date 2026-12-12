@@ -114,6 +114,54 @@ def test_real_connection_with_reserved_password_characters():
         conn.close()
 
 
+def test_proposal_revisions_and_role_boundaries(test_alert, monkeypatch):
+    import json
+    from contextlib import closing
+
+    from fastapi.testclient import TestClient
+
+    from supplypulse.api import main
+
+    aid = test_alert["alert_id"]
+    option = dict(action_type="accept_risk", title="Monitor", description="Review daily", estimated_cost=0,
+                  estimated_saving=0, net_savings=0, roi_pct=None, is_recommended=True)
+    with closing(get_connection()) as conn, conn, conn.cursor() as cur:
+        cur.execute("UPDATE serving.alerts SET prescriptive_action_options=%s WHERE alert_id=%s",
+                    (json.dumps([option]), aid))
+    user = main.UserContext(user="test-planner", role="planner")
+    monkeypatch.setitem(main.app.dependency_overrides, main.get_current_user, lambda: user)
+    client = TestClient(main.app)
+    path = f"/v1/alerts/{aid}/proposals"
+    proposal = dict(action_type="accept_risk", rationale="Monitor until Friday", previous_revision=0)
+    decision = dict(decision="rejected", revision=1, note="Add review frequency", confirm=True)
+    assert client.post(path, json={**proposal, "action_type": "missing"}).status_code == 422
+    assert client.post(path, json=proposal).status_code == 200
+    assert client.post(path, json=proposal).status_code == 409
+    assert client.post(path + "/decision", json=decision).status_code == 403
+    user = main.UserContext(user="test-manager", role="manager")
+    assert aid in [p["alert_id"] for p in client.get("/v1/proposals").json()["proposals"]]
+    assert client.post(f"/v1/alerts/{aid}/approve-action", json={"confirm": True, "decision": "approve",
+                                                                "action_type": "accept_risk"}).status_code == 409
+    assert client.post(path + "/decision", json={**decision, "note": ""}).status_code == 422
+    assert client.post(path + "/decision", json=decision).status_code == 200
+    user = main.UserContext(user="other-planner", role="planner")
+    assert aid not in [p["alert_id"] for p in client.get("/v1/proposals").json()["proposals"]]
+    proposal.update(previous_revision=1, rationale="Monitor twice daily")
+    assert client.post(path, json=proposal).status_code == 409
+    user = main.UserContext(user="test-planner", role="planner")
+    assert client.post(path, json=proposal).json()["revision"] == 2
+    user = main.UserContext(user="test-manager", role="manager")
+    assert client.post(path + "/decision", json=decision).status_code == 409
+    decision.update(revision=2, decision="approved", note="Agreed")
+    assert client.post(path + "/decision", json=decision).status_code == 200
+    assert client.post(path + "/decision", json=decision).status_code == 409
+    assert aid not in [p["alert_id"] for p in client.get("/v1/proposals").json()["proposals"]]
+    result = client.get(f"/v1/alerts/{aid}/action").json()
+    assert result["state"] == "approved"
+    assert [r["decision"] for r in result["revisions"]] == ["approved", "rejected"]
+    assert "assigned" in result["next_states"]
+
+
 def test_mitigation_requires_details_and_manager_verification(test_alert):
     from types import SimpleNamespace
 

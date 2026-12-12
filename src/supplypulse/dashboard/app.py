@@ -30,7 +30,7 @@ import requests
 from dash import ALL, MATCH, Dash, Input, Output, State, callback_context, dash_table, dcc, html, no_update
 from flask import abort, has_request_context, request, session
 
-from supplypulse.dashboard import inbox, planning, warehouse_work
+from supplypulse.dashboard import inbox, planning, proposals, warehouse_work
 from supplypulse.dashboard.decision_view import (
     alert_header,
     compare_actions,
@@ -735,6 +735,9 @@ def page_alerts(user_prof: dict):
 
     return html.Div([
         planning.title("Alerts & Actions", "Choose an alert to review its evidence, compare responses and record a decision."),
+        html.Section([dcc.Interval(id="proposal-poll", interval=15000),
+                      html.Div(id="proposal-queue", **{"aria-live": "polite"})],
+                     className="planner-panel") if can_ack else None,
         html.Details([
             html.Summary("Prioritized alert inbox"),
             html.Div([
@@ -1168,13 +1171,19 @@ def build_workspace_shell(user_prof: dict, active_page: str) -> html.Div:
         sidebar,
         html.Div([
             topbar,
-            html.Main(page_body, className="sp-content"),
+            html.Main([
+                html.Div([dcc.Interval(id="proposal-notice-poll", interval=15000),
+                          html.Div(id="proposal-notice", role="status")], className="ops-links")
+                if active_page != "alerts" and "alerts.acknowledge" in perms else None,
+                page_body,
+            ], className="sp-content"),
         ], className="sp-main"),
     ], className="sp-shell")
 
 
 # ----------------------------------------------------------------------------- App Initialization & Security
 app = Dash(__name__, suppress_callback_exceptions=True, title="SupplyPulse | Enterprise Supply Chain Intelligence")
+proposals.register(app, api, _get_session_user)
 
 planning.register_callbacks(app, lambda path, **kwargs: api(path, **kwargs))
 warehouse_work.register(app, api)
@@ -1576,7 +1585,8 @@ def alert_detail(aid, refresh_count=None):
     profile = _get_session_user()
     action_state = api(f"/v1/alerts/{aid}/action")
     tracking = action_panel(action_state, api(f"/v1/alerts/{aid}/deliveries"), _has_perm(profile, "alerts.acknowledge"))
-    can_approve = _has_perm(profile, "mitigations.approve") and action_state.get("state") in ("proposed", "approved", "rejected")
+    can_approve = (_has_perm(profile, "mitigations.approve") and not action_state.get("proposal_version")
+                   and action_state.get("state") in ("proposed", "approved", "rejected"))
     lines = html.Ul([html.Li([html.B(str(e.get("event_time", ""))[:10] + " "), str(e.get("description", "")),
                               html.Small([" · ", html.A("IMF PortWatch · Daily Chokepoints Data", href=e["source"],
                                                        target="_blank", rel="noopener noreferrer")])
@@ -1614,6 +1624,7 @@ def alert_detail(aid, refresh_count=None):
         warehouse_work.alert_tools(a, _has_perm(profile, "alerts.acknowledge"), api),
         html.Section([html.H3("Compare actions"), compare_actions(a, can_approve)],
                      id="action-comparison", className="planner-panel"),
+        proposals.panel(a, action_state, profile),
         html.Section([html.H3("Alert evidence and contributing signals"), html.H4("Dated observations"), lines,
                       order_evidence(ev.get("order_observation")),
                       html.Details([html.Summary("Inspect charts and evidence weights"),
@@ -1637,9 +1648,10 @@ def alert_detail(aid, refresh_count=None):
 app.clientside_callback(
     """function(picked, displayed, ids, values) {
         const ready = picked === displayed && ids.some((id, i) => id.alert === picked && values[i]);
-        return [!ready, !ready];
+        return [!ready, !ready, !ready, !ready];
     }""",
     Output("btn-appr", "disabled"), Output("btn-rej", "disabled"),
+    Output("btn-appr", "hidden"), Output("btn-rej", "hidden"),
     Input("alert-pick", "value"), Input("decision-case-id", "data"),
     Input({"type": "op-selected-action", "alert": ALL}, "id"), Input({"type": "op-selected-action", "alert": ALL}, "value"),
 )

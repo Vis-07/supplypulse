@@ -32,6 +32,7 @@ from supplypulse.api.operations import build_router as build_operations_router
 from supplypulse.api.overview import CURRENT_RISK_JOIN
 from supplypulse.api.planner_work import build_router as build_planner_work_router
 from supplypulse.api.planning import build_router as build_planning_router
+from supplypulse.api.proposals import build_router as proposal_router
 from supplypulse.api.warehouse_files import build_router as build_warehouse_files_router
 from supplypulse.auth import (
     ROLE_HIERARCHY,
@@ -1709,10 +1710,11 @@ def approve_action(alert_id: int, body: ApproveAction, auth_user: UserContext = 
         with conn.cursor() as cur:
             cur.execute("""INSERT INTO serving.mitigation_actions(alert_id,state) VALUES (%s,%s)
                 ON CONFLICT(alert_id) DO UPDATE SET state=EXCLUDED.state,updated_at=now()
-                WHERE serving.mitigation_actions.state IN ('proposed','approved','rejected')""",
+                WHERE serving.mitigation_actions.proposal_version=0
+                AND serving.mitigation_actions.state IN ('proposed','approved','rejected')""",
                 (alert_id, "approved" if body.decision == "approve" else "rejected"))
             if cur.rowcount != 1:
-                raise HTTPException(409, "Action is already assigned or in progress")
+                raise HTTPException(409, "Review the submitted proposal or check the implementation status")
             _audit(cur, audit_user, f"{body.decision}_mitigation", alert_id,
                    {"selected_action": selected, "recommended_action": a.get("recommended_action"), "note": body.note, "role": auth_user.role, "submitted_name": body.user})
         conn.commit()
@@ -2233,6 +2235,7 @@ app.include_router(system_router, prefix="/v1")
 app.include_router(public_router, prefix="/v1")
 
 app.include_router(build_router(require_permission, _get_alert_or_404, _audit), prefix="/v1")
+app.include_router(proposal_router(require_permission, _get_alert_or_404, _audit), prefix="/v1")
 app.include_router(build_operations_router(require_permission), prefix="/v1")
 app.include_router(build_planner_work_router(require_permission, _get_alert_or_404, invalidate_api_cache), prefix="/v1")
 app.include_router(build_warehouse_files_router(require_permission, invalidate_api_cache), prefix="/v1")
