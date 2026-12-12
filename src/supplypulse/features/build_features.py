@@ -366,6 +366,15 @@ def update_inventory_features(inv: pd.DataFrame) -> None:
     inv["cover_after_inbound"] = (inv.on_hand + inv.inbound_14d) / inv.avg_daily_usage
 
 
+def demand_statistics(dem, key):
+    """Populate the rolling demand inputs shared by batch and event scoring."""
+    dg = dem.groupby(key).demand_qty
+    dem["dem_mean_28d"] = dg.transform(lambda s: s.rolling(28, min_periods=7).mean())
+    dem["dem_std_28d"] = dg.transform(lambda s: s.rolling(28, min_periods=7).std())
+    dem["dem_mean_7d"] = dg.transform(lambda s: s.rolling(7, min_periods=3).mean())
+    dem["dem_growth"] = dem.dem_mean_7d / dem.dem_mean_28d.clip(lower=0.1)
+
+
 def build_stockpoint_features(d: dict, D: pd.DatetimeIndex, sup_feat: pd.DataFrame,
                               open_o: pd.DataFrame) -> pd.DataFrame:
     inv = d["inv"].sort_values(["warehouse_id", "component_id", "date"]).reset_index(drop=True)
@@ -399,11 +408,7 @@ def build_stockpoint_features(d: dict, D: pd.DatetimeIndex, sup_feat: pd.DataFra
     inv["lead_time_planned"] = inv["lead_time_planned"].fillna(contract_fallback).fillna(14.0).clip(lower=1.0)
 
     dem = d["dem"].sort_values(["warehouse_id", "component_id", "date"])
-    dg = dem.groupby(key).demand_qty
-    dem["dem_mean_28d"] = dg.transform(lambda s: s.rolling(28, min_periods=7).mean())
-    dem["dem_std_28d"] = dg.transform(lambda s: s.rolling(28, min_periods=7).std())
-    dem["dem_mean_7d"] = dg.transform(lambda s: s.rolling(7, min_periods=3).mean())
-    dem["dem_growth"] = dem.dem_mean_7d / dem.dem_mean_28d.clip(lower=0.1)
+    demand_statistics(dem, key)
     inv = inv.merge(dem[["date", "warehouse_id", "component_id", "dem_mean_28d", "dem_std_28d",
                          "dem_growth"]], on=["date", "warehouse_id", "component_id"], how="left")
 

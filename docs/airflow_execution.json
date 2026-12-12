@@ -1,0 +1,297 @@
+{
+  "scope": "Isolated synthetic batch copy, LocalExecutor",
+  "runs": [
+    {
+      "dag_id": "supplypulse_benchmark_init",
+      "run_id": "scheduled__2026-11-01T00:00:00+00:00",
+      "run_type": "scheduled",
+      "data_interval_start": "2026-11-01T00:00:00+00:00",
+      "data_interval_end": "2026-12-01T00:00:00+00:00",
+      "start_date": "2026-12-12T12:35:10.674712+00:00",
+      "end_date": "2026-12-12T12:35:46.116784+00:00",
+      "state": "success",
+      "tasks": [
+        {
+          "task": "ingest_dataco_benchmark",
+          "state": "success",
+          "attempts": 1,
+          "elapsed_seconds": 12.96
+        },
+        {
+          "task": "ingest_olist_benchmark",
+          "state": "success",
+          "attempts": 1,
+          "elapsed_seconds": 10.31
+        }
+      ]
+    },
+    {
+      "dag_id": "supplypulse_weekly_retrain",
+      "run_id": "scheduled__2026-11-29T02:00:00+00:00",
+      "run_type": "scheduled",
+      "data_interval_start": "2026-11-29T02:00:00+00:00",
+      "data_interval_end": "2026-12-06T02:00:00+00:00",
+      "start_date": "2026-12-12T12:35:10.675716+00:00",
+      "end_date": "2026-12-12T12:45:02.890746+00:00",
+      "state": "success",
+      "tasks": [
+        {
+          "task": "retrain_models_and_tune_thresholds",
+          "state": "success",
+          "attempts": 2,
+          "elapsed_seconds": 131.72
+        }
+      ]
+    },
+    {
+      "dag_id": "supplypulse_daily_pipeline",
+      "run_id": "scheduled__2026-12-11T05:00:00+00:00",
+      "run_type": "scheduled",
+      "data_interval_start": "2026-12-11T05:00:00+00:00",
+      "data_interval_end": "2026-12-12T05:00:00+00:00",
+      "start_date": "2026-12-12T12:35:10.67587+00:00",
+      "end_date": "2026-12-12T12:43:51.267588+00:00",
+      "state": "success",
+      "tasks": [
+        {
+          "task": "4a_ingest_weather_observations",
+          "state": "success",
+          "attempts": 1,
+          "elapsed_seconds": 3.23
+        },
+        {
+          "task": "4b_ingest_portwatch_maritime",
+          "state": "success",
+          "attempts": 1,
+          "elapsed_seconds": 19.87
+        },
+        {
+          "task": "1_ingest_supplier_erp_updates",
+          "state": "success",
+          "attempts": 1,
+          "elapsed_seconds": 6.03
+        },
+        {
+          "task": "4c_ingest_economic_indicators",
+          "state": "success",
+          "attempts": 1,
+          "elapsed_seconds": 418.05
+        },
+        {
+          "task": "2_ingest_orders_and_shipments",
+          "state": "success",
+          "attempts": 1,
+          "elapsed_seconds": 4.74
+        },
+        {
+          "task": "3_ingest_inventory_and_demand",
+          "state": "success",
+          "attempts": 1,
+          "elapsed_seconds": 4.31
+        },
+        {
+          "task": "5_run_pre_feature_data_quality_contracts",
+          "state": "success",
+          "attempts": 1,
+          "elapsed_seconds": 4.11
+        },
+        {
+          "task": "6_build_point_in_time_features",
+          "state": "success",
+          "attempts": 1,
+          "elapsed_seconds": 10.77
+        },
+        {
+          "task": "7_verify_date_consistency",
+          "state": "success",
+          "attempts": 1,
+          "elapsed_seconds": 2
+        },
+        {
+          "task": "8_generate_demand_forecasts",
+          "state": "success",
+          "attempts": 1,
+          "elapsed_seconds": 24.68
+        },
+        {
+          "task": "9_score_suppliers_shipments_inventory",
+          "state": "success",
+          "attempts": 1,
+          "elapsed_seconds": 8.18
+        },
+        {
+          "task": "9b_verify_full_pipeline_date_consistency",
+          "state": "success",
+          "attempts": 1,
+          "elapsed_seconds": 2.39
+        },
+        {
+          "task": "9c_run_post_model_data_quality_checks",
+          "state": "success",
+          "attempts": 1,
+          "elapsed_seconds": 4.28
+        },
+        {
+          "task": "10_generate_and_validate_alerts",
+          "state": "success",
+          "attempts": 1,
+          "elapsed_seconds": 26.2
+        },
+        {
+          "task": "11_generate_evidence_mitigations_summary",
+          "state": "success",
+          "attempts": 1,
+          "elapsed_seconds": 4.79
+        }
+      ]
+    },
+    {
+      "dag_id": "supplypulse_demo_disruption_simulation",
+      "run_id": "manual__isolated_verification_1212",
+      "run_type": "manual",
+      "data_interval_start": "2026-12-12T12:45:21+00:00",
+      "data_interval_end": "2026-12-12T12:45:21+00:00",
+      "start_date": "2026-12-12T12:45:22.258965+00:00",
+      "end_date": "2026-12-12T12:46:18.810938+00:00",
+      "state": "success",
+      "tasks": [
+        {
+          "task": "advance_operational_disruptions",
+          "state": "success",
+          "attempts": 1,
+          "elapsed_seconds": 3.99
+        },
+        {
+          "task": "refresh_demo_pipeline",
+          "state": "success",
+          "attempts": 1,
+          "elapsed_seconds": 50.6
+        }
+      ]
+    }
+  ],
+  "weekly_candidate": {
+    "version": "e3cea16e4e48feb1ffc23fd3fedcb6fbb4a85623ba685a91f6d6deb1d212c2ca",
+    "verified_files": 32,
+    "promoted": false,
+    "runtime": {
+      "numpy": "2.4.6",
+      "pandas": "3.1.2",
+      "scikit-learn": "1.9.1",
+      "xgboost": "3.2.0",
+      "joblib": "1.6.0"
+    }
+  },
+  "daily_checks": {
+    "pre_checks": 23,
+    "pre_warnings": [
+      [
+        "dwh.fact_commodity_prices",
+        "row_count>0"
+      ],
+      [
+        "freshness.commodity_prices",
+        "within_5_days"
+      ],
+      [
+        "data_contract",
+        "Reconciliation warning: suppliers (ERP Direct Validated Upsert: incoming=21, valid_upserted=14, rejected=6 (rejection_rate=28.6%), dwh_active=30, db_write_failures=1)"
+      ],
+      [
+        "data_contract",
+        "Freshness warning: erp_suppliers (status=FAILED, lag=0d vs sla=14d)"
+      ],
+      [
+        "data_contract",
+        "Freshness warning: erp_ingestion_inventory (status=SLA_BREACH, lag=288d vs sla=1d)"
+      ],
+      [
+        "data_contract",
+        "Freshness warning: erp_ingestion_demand (status=SLA_BREACH, lag=286d vs sla=1d)"
+      ],
+      [
+        "data_contract",
+        "Freshness warning: erp_ingestion_shipments (status=SLA_BREACH, lag=290d vs sla=3d)"
+      ],
+      [
+        "data_contract",
+        "Freshness warning: erp_ingestion_suppliers (status=FAILED, lag=0d vs sla=14d)"
+      ],
+      [
+        "data_contract",
+        "Freshness warning: portwatch_ports (status=SLA_BREACH, lag=99d vs sla=14d)"
+      ],
+      [
+        "data_contract",
+        "Freshness warning: commodity_prices (status=SLA_BREACH, lag=999d vs sla=5d)"
+      ]
+    ],
+    "post_checks": {
+      "stage": "post",
+      "checks": 12,
+      "failed": [],
+      "warnings": [],
+      "contracts": {
+        "warnings": [],
+        "all_passed": true,
+        "critical_failures": []
+      },
+      "all_passed": true,
+      "failed_critical": []
+    },
+    "monitor_status": "success",
+    "score_rows": {
+      "supplier": 7620,
+      "component": 7200,
+      "shipments": 100,
+      "stockpoint": 14760
+    }
+  },
+  "daily_snapshot": {
+    "inventory_day": "2026-10-31",
+    "inventory_points": 82,
+    "demand_day": "2026-10-31",
+    "features_day": "2026-10-31",
+    "stockpoint_score_day": "2026-10-31",
+    "stockpoints_scored": 82,
+    "supplier_score_day": "2026-10-31",
+    "shipment_score_day": "2026-10-31",
+    "forecast_day": "2026-10-31",
+    "forecasts": 2520,
+    "alerts_total": 265,
+    "alert_evidence": 2588,
+    "dataco_rows": 180519,
+    "olist_rows": 96470
+  },
+  "after_manual_simulation": {
+    "inventory_day": "2026-11-01",
+    "inventory_points": 82,
+    "demand_day": "2026-11-01",
+    "features_day": "2026-11-01",
+    "stockpoint_score_day": "2026-11-01",
+    "stockpoints_scored": 82,
+    "supplier_score_day": "2026-11-01",
+    "shipment_score_day": "2026-11-01",
+    "forecast_day": "2026-11-01",
+    "forecasts": 2520,
+    "alerts_total": 265,
+    "alert_evidence": 2588,
+    "dataco_rows": 180519,
+    "olist_rows": 96470
+  },
+  "final_alignment": {
+    "status": "PASS",
+    "stage": "full",
+    "dates": {
+      "inventory_latest": "2026-11-01",
+      "demand_latest": "2026-11-01",
+      "supplier_features_latest": "2026-11-01",
+      "stockpoint_features_latest": "2026-11-01",
+      "supplier_risk_scores_latest": "2026-11-01",
+      "stockpoint_risk_scores_latest": "2026-11-01",
+      "forecasts_latest": "2026-11-01"
+    },
+    "mismatches": [],
+    "checked_at": "2026-12-12T12:46:35.760815+00:00"
+  }
+}

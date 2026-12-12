@@ -48,19 +48,27 @@ def refresh_delivery(conn, job):
         JOIN dwh.fact_orders o ON o.order_id=a.details->'request'->>'order_id'
         WHERE a.action='record_delivery' AND a.details->'result'->>'job_id'=:job"""),
         {"job": str(job)}).mappings().one()
+    return refresh_scope(conn, receipt)
+
+
+def refresh_scope(conn, receipt, *, model=None, delivery=True):
+    """Re-score a locked component and supplier scope in the caller's transaction."""
     sid, day = receipt["supplier_id"], receipt["day"]
     keys = dict(receipt)
     plan = outstanding_receipts(conn, day)
     plan["date"] = pd.Timestamp(day)
     plan["overdue"] = (plan.date-plan.promised_date).dt.days.clip(lower=0)
-    history = delivery_observations(conn, sid)
-    # 120-day lead-time baseline plus its 45-day carry-forward window.
-    dates = pd.date_range(end=day, periods=166)
-    metrics = delivery_metrics(history, [sid], dates, plan[plan.supplier_id == sid])
-    operational = {name: float(values[sid].iloc[-1]) for name, values in metrics.items() if not name.startswith("y_")}
-    _update(conn, "features.supplier_daily", "supplier_id=:supplier_id AND as_of_date=:day", operational, keys)
-
-    model = Models()
+    if delivery:
+        history = delivery_observations(conn, sid)
+        # 120-day lead-time baseline plus its 45-day carry-forward window.
+        dates = pd.date_range(end=day, periods=166)
+        metrics = delivery_metrics(history, [sid], dates, plan[plan.supplier_id == sid])
+        operational = {name: float(values[sid].iloc[-1]) for name, values in metrics.items() if not name.startswith("y_")}
+        _update(conn, "features.supplier_daily", "supplier_id=:supplier_id AND as_of_date=:day", operational, keys)
+    else:
+        # Stream events preserve historical delivery measures and refresh all supplier mix inputs.
+        operational = SUP_MIX
+    model = model or Models()
     # A changed supplier can affect every warehouse carrying one of its parts.
     points = conn.execute(text("""SELECT i.component_id,i.warehouse_id,i.on_hand,i.on_order
         FROM dwh.fact_inventory_daily i WHERE i.date=:day AND (i.component_id=:component_id OR EXISTS
@@ -95,6 +103,7 @@ def refresh_delivery(conn, job):
     probability = model.p_sup(sup)
     scores = scoring.supplier_score(probability, rule)
     anomalies = model.anomaly(sup)
+    sup["as_of_date"] = pd.to_datetime(sup.as_of_date)
     transit = score_open_shipments(conn, sup, model, pd.Timestamp(day))
     if not transit.empty:
         transit = transit[transit.supplier_id == sid]

@@ -1,0 +1,74 @@
+# Local demonstration only. Build the base API image first.
+x-stream: &stream
+  STREAMING_ENABLED: "true"
+  POSTGRES_DB: ${POSTGRES_DB:?Select a dedicated supplypulse_demo_stream database}
+x-worker: &worker
+  profiles: [kafka]
+  stop_grace_period: 60s
+  build: {context: ., dockerfile: docker/Dockerfile.kafka}
+  depends_on:
+    kafka: {condition: service_healthy}
+    postgres: {condition: service_healthy}
+  volumes:
+    - ./data:/app/data:ro
+  environment: &env
+    <<: *stream
+    POSTGRES_HOST: postgres
+    POSTGRES_PORT: "5432"
+    POSTGRES_USER: ${POSTGRES_USER:-supplypulse}
+    POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-supplypulse123}
+    ENVIRONMENT: ${ENVIRONMENT:-demo}
+    KAFKA_BOOTSTRAP: ${KAFKA_BOOTSTRAP:-kafka:29092}
+    STREAM_INTERVAL: ${STREAM_INTERVAL:-5}
+    STREAM_SEED: ${STREAM_SEED:-7}
+    STREAM_COUNT: ${STREAM_COUNT:-0}
+    OMP_NUM_THREADS: "1"
+services:
+  api:
+    image: supplypulse-api:latest
+    environment: *stream
+  dashboard:
+    environment: *stream
+  kafka-storage:
+    profiles: [kafka]
+    image: apache/kafka:3.9.1
+    user: "0:0"
+    volumes: ["streamdata:/logs"]
+    entrypoint: ["chown", "1000:1000", "/logs"]
+  kafka:
+    depends_on:
+      kafka-storage: {condition: service_completed_successfully}
+    profiles: [kafka]
+    image: apache/kafka:3.9.1
+    ports: ["127.0.0.1:${KAFKA_PORT:-9092}:9092"]
+    volumes: ["streamdata:/tmp/kraft-combined-logs"]
+    environment:
+      CLUSTER_ID: MkU3OEVBNTcwNTJENDM2Qk
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:29093
+      KAFKA_LISTENERS: INTERNAL://:29092,HOST://:9092,CONTROLLER://:29093
+      KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka:29092,HOST://localhost:${KAFKA_PORT:-9092}
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,HOST:PLAINTEXT,INTERNAL:PLAINTEXT
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+      KAFKA_LOG_DIRS: /tmp/kraft-combined-logs
+      KAFKA_HEAP_OPTS: -Xms256m -Xmx512m
+    healthcheck:
+      test: ["CMD", "/opt/kafka/bin/kafka-topics.sh", "--bootstrap-server", "kafka:29092", "--list"]
+      interval: 15s
+      timeout: 10s
+      retries: 10
+  stream-producer:
+    <<: *worker
+    command: ["producer"]
+  stream-consumer:
+    <<: *worker
+    command: ["consumer"]
+volumes:
+  streamdata:

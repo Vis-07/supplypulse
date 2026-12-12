@@ -14,7 +14,7 @@ Granular, production-grade tasks following the complete 11-step end-to-end opera
 11. Generate evidence, prescriptive mitigations, executive summary, and send notifications
 
 Also includes:
-- supplypulse_weekly_retrain: Weekly model retraining, threshold tuning, and validation report
+- supplypulse_weekly_retrain: Weekly candidate training and validation
 - supplypulse_benchmark_init: Dedicated benchmark dataset ingestion for DataCo and Olist
 """
 from __future__ import annotations
@@ -27,7 +27,8 @@ try:
 except ImportError:
     DAG = None
 
-PY = "${SUPPLYPULSE_PYTHON:-python}"
+# Use the mounted source, models and isolated ML dependencies for every task.
+PY = 'PYTHONPATH=/app/src "${SUPPLYPULSE_PYTHON:-python}"'
 CMD = f"cd /app && {PY} -m supplypulse.pipeline run"
 INGEST_CMD = f"cd /app && {PY} -m supplypulse.ingestion.load_all"
 ERP_CMD = f"cd /app && {PY} -m supplypulse.ingestion.erp_loader"
@@ -166,12 +167,12 @@ if DAG is not None:
         t_dq_checks >> t_features >> t_date_consistency >> t_forecast >> t_scoring >> t_full_date_consistency >> t_post_model_dq >> t_alerts >> t_summary_notifications
 
     # -------------------------------------------------------------------------
-    # 2. Weekly Model Retraining & Validation DAG
+    # 2. Weekly Candidate Training & Validation DAG
     # -------------------------------------------------------------------------
     with DAG(
         dag_id="supplypulse_weekly_retrain",
         default_args=DEFAULT_ARGS,
-        description="Weekly model retraining, hyperparameter sweep, threshold re-tuning, and validation reporting",
+        description="Train and evaluate a candidate bundle without promoting it",
         schedule="0 2 * * 0",  # Every Sunday at 02:00 UTC
         start_date=datetime(2026, 1, 1),
         catchup=False,
@@ -180,7 +181,7 @@ if DAG is not None:
 
         t_retrain = BashOperator(
             task_id="retrain_models_and_tune_thresholds",
-            bash_command="python -m supplypulse.models.candidate",
+            bash_command=f"cd /app && {PY} -m supplypulse.models.candidate",
             sla=timedelta(minutes=45),
         )
 
@@ -224,7 +225,7 @@ if DAG is not None:
 
         t_demo_advance = BashOperator(
             task_id="advance_operational_disruptions",
-            bash_command=f"cd /app && {PY} -c \"from supplypulse.pipeline import advance_operational_data; print(advance_operational_data())\"",
+            bash_command=f"cd /app && {PY} -c \"from supplypulse.pipeline import advance_operational_data; result=advance_operational_data(); print(result); raise SystemExit(0 if result.get('status') == 'operational_data_advanced' else 1)\"",
             sla=timedelta(minutes=5),
         )
 

@@ -1,0 +1,5 @@
+FROM supplypulse-api:latest
+USER root
+RUN pip install --no-cache-dir confluent-kafka==2.8.2
+USER appuser
+ENTRYPOINT ["python","-m","supplypulse.streaming.worker"]

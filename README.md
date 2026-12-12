@@ -8,6 +8,12 @@ Imagine a warehouse with **16 valves left**. It uses **10 a day**, and a deliver
 
 ![SupplyPulse planner overview showing six open alerts and the pressure control valve as the first priority](docs/overview.png)
 
+## Optional Kafka exercise
+
+Use [the Kafka setup guide](KAFKA_SETUP.md) to run a separate, writable copy of the synthetic portfolio. The standard startup below works without Kafka. In **Data Health → Real-Time Event Monitoring**, an administrator can start or pause the simulator. Planners can watch shipment, inventory, supplier and demand updates, compare scores and open resulting alerts. Kafka carries messages. SupplyPulse runs the saved predictors and alert rules. All example events are simulated.
+
+[Architecture and viva example](KAFKA_ARCHITECTURE.md) · [Reproduce the alert](KAFKA_TESTING.md) · [Implementation report](KAFKA_REPORT.md)
+
 ## Run locally
 
 The quickest way to explore SupplyPulse is with the included **31 October 2026** snapshot. The team generated the company records. A historical Suez traffic observation comes from IMF PortWatch. You can run the example without company files, API keys, a local Python installation or model training.

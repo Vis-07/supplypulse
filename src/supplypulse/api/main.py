@@ -48,6 +48,7 @@ from supplypulse.auth import (
 from supplypulse.config import allow_demo_auth, get_settings, validate_security
 from supplypulse.db import get_connection, get_engine
 from supplypulse.risk.prescriptive import PrescriptiveAction, canonical_alert
+from supplypulse.streaming import api as stream_api
 from supplypulse.users_db import (
     SessionStoreUnavailable,
     activate_user_account,
@@ -86,7 +87,7 @@ def invalidate_api_cache() -> None:
 
 
 def _cache_get_or_set(key: str, ttl_seconds: float, loader):
-    if get_settings().environment == "production":
+    if get_settings().environment == "production" or stream_api.enabled():
         return loader()  # No replica-local stale cache for operational reads.
     import os
     cache_key = f"{key}:{id(ENG)}:{os.getenv('PYTEST_CURRENT_TEST', '')}"
@@ -2240,4 +2241,5 @@ app.include_router(build_operations_router(require_permission), prefix="/v1")
 app.include_router(build_planner_work_router(require_permission, _get_alert_or_404, invalidate_api_cache), prefix="/v1")
 app.include_router(build_warehouse_files_router(require_permission, invalidate_api_cache), prefix="/v1")
 app.include_router(build_planning_router(require_permission, q, rec, latest), prefix="/v1")
+app.include_router(stream_api.router(ENG, require_permission), prefix="/v1")
 app.include_router(v1_router, prefix="/v1")

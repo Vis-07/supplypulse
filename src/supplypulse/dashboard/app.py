@@ -30,7 +30,7 @@ import requests
 from dash import ALL, MATCH, Dash, Input, Output, State, callback_context, dash_table, dcc, html, no_update
 from flask import abort, has_request_context, request, session
 
-from supplypulse.dashboard import inbox, planning, proposals, warehouse_work
+from supplypulse.dashboard import inbox, planning, proposals, stream, warehouse_work
 from supplypulse.dashboard.decision_view import (
     alert_header,
     compare_actions,
@@ -957,6 +957,7 @@ def page_health(user_prof: dict):
 
     parts = [
         planning.title("Data Health", "Check feed dates and pipeline results before using a snapshot."),
+        *([stream.panel(_has_perm(user_prof, "pipeline.manage"))] if os.getenv("STREAMING_ENABLED") == "true" else []),
         row(
             card("Data quality checks passed", f"{passed_count} / {total_checks}" if total_checks else "No checks recorded",
                  "Includes checks on the loaded snapshot" if frozen else "Latest recorded result for each check"),
@@ -1214,6 +1215,10 @@ app.server.config.update(
     SESSION_COOKIE_SECURE=(os.getenv("ENVIRONMENT", "demo").lower() == "production"),
     PERMANENT_SESSION_LIFETIME=timedelta(hours=24),
 )
+
+if os.getenv("STREAMING_ENABLED") == "true":
+    stream.register(app, api)
+
 
 @app.callback(Output("overview-map-selection", "children"), Input("overview-logistics-map", "clickData"),
               prevent_initial_call=True)
