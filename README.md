@@ -4,7 +4,58 @@ SupplyPulse helps supply-chain planners spot parts that may run out, understand 
 
 Imagine a warehouse with **16 valves left**. It uses **10 a day**, and a delivery of 500 is already late. Can a backup delivery in two days prevent a shortage? You can investigate this case and test the answer in SupplyPulse.
 
-[Run locally](#run-locally) · [Try the valve case](#try-the-valve-case) · [Watch the walkthrough](docs/jury/Valve_Walkthrough.mp4) · [Import your own data](#import-your-own-data)
+[Run locally](#run-locally) · [Choose a workspace](#choose-a-workspace) · [Architecture](#system-architecture) · [Follow an alert](#follow-an-alert) · [Try the valve case](#try-the-valve-case) · [Watch the walkthrough](docs/jury/Valve_Walkthrough.mp4)
+
+**Where the data comes from.** The factory, suppliers, orders and prices are synthetic. The expanded example covers **61 suppliers, 59 parts and 64 part–warehouse combinations across 9 warehouses**. Optional public feeds provide context such as weather and maritime traffic. The team has not validated the results in a sponsor warehouse.
+
+## Choose a workspace
+
+For a first visit, [run the fixed sample](#run-locally) and try the valve case. This is the shortest setup and works without Kafka or Airflow. To watch stock change during the day, use the [three-workspace installation guide](MODES.md#new-installation-only). The two setups have different startup commands.
+
+| Workspace | How time works | What to try |
+| --- | --- | --- |
+| Real-time | Follows the calendar in India. Airflow checks every five minutes for missing operating days. | Watch a sale, shipment delay or receipt change the calculations on the same day. |
+| Historical | Starts on 31 October 2026. The date stays fixed and manual edits persist. | Repeat the valve example on a fresh copy or compare a decision with its original evidence. |
+| Simulation | An admin sets the requested seconds per simulated day and starts the clock. | Observe several days of demand, replenishment and alert recovery. |
+
+After provisioning the three workspaces, run `./scripts/start_modes.ps1` from PowerShell to launch Real-time. An ordinary container restart preserves the last selection. Admins switch workspaces under **Data Health → Operating mode**. Save your work and pause the simulator before switching. Everyone must sign in again. Each workspace keeps its own records and decisions.
+
+## System architecture
+
+```mermaid
+flowchart TD
+    Factory["Synthetic factory"] --> Kafka["Kafka events"]
+    Kafka --> Workers["Python event workers"]
+    Inputs["Warehouse imports and ERP client"] --> API["FastAPI"]
+    Public["Optional public feeds"] --> Jobs["Scheduled Python jobs"]
+    Airflow["Airflow in the connected installation"] --> Jobs
+    Jobs --> DB[("PostgreSQL")]
+    Workers --> DB
+    API <-->|"Read data and save actions"| DB
+    DB --> Scoring["Risk rules, ML models and forecasts"]
+    Scoring -->|"Scores and alerts"| DB
+    API <-->|"Queries and planner actions"| Dash["Plotly Dash dashboard"]
+```
+
+**Example of a partial delivery.** A warehouse receives 20 of 50 outstanding units. The system adds 20 to stock and leaves 30 on order. It recalculates the affected stockpoint using the updated quantities. The dashboard can then show a different stock cover, risk score and estimated impact. A revised arrival date alone leaves the stock count unchanged.
+
+The [architecture guide](docs/ARCHITECTURE.md) describes the application layers. The [Kafka guide](KAFKA_ARCHITECTURE.md) explains event processing and recovery.
+
+## Follow an alert
+
+| Role | What the user can do |
+| --- | --- |
+| Viewer | Inspect scores, alerts, evidence and updates with read-only access. |
+| Planner | Claim a case, record supplier commitments, propose a response and track deliveries. |
+| Manager | Assign or reassign cases, review proposals and approve or reject them. |
+| Admin | Manage users and roles, review proposals and control the connected factory. |
+
+1. **Find the risk.** On Overview, select a warehouse and choose **Investigate**. Compare the original score with the current score. A stockpoint is one part at one warehouse.
+2. **Claim the case.** In **Alerts & Actions**, select an unassigned case and choose **Take ownership**. Find it again with **Status → My cases**. Other planners can inspect the case. The assigned planner makes case edits.
+3. **Compare actions.** Check stock, expected deliveries and the projected shortage over 14 days. A high-risk part can show ₹0 planned loss when scheduled deliveries cover demand. The seven-day delay example shows what could happen if those deliveries slip.
+4. **Propose a response.** In Real-time and Simulation, the synthetic factory generates [practice quotes](MODES.md#synthetic-quotations-in-alerts--actions) for air freight, backup supply and warehouse transfers. Paid options require valid inputs and must arrive in time to reduce the shortage. If the plan already covers demand, monitor receipts. Historical mode and ERP pilot warehouses do not generate practice quotes.
+5. **Review and deliver.** A manager or admin reviews the proposal. After approval, track implementation separately. Record the actual quantity received in **Inventory & Demand**. Approval alone leaves stock unchanged.
+6. **Check the result.** Reopen the case to compare current figures with the original evidence. Use the **Updates** bell to follow changes. Resolving an alert records a workflow decision. The stockpoint can still count toward exposure while its current score remains high or critical.
 
 ![SupplyPulse planner overview showing six open alerts and the pressure control valve as the first priority](docs/overview.png)
 
@@ -18,7 +69,7 @@ Imagine a warehouse with **16 valves left**. It uses **10 a day**, and a deliver
 
 ## Optional Kafka exercise
 
-**[Run the simulated factory](KAFKA_SETUP.md#simulated-factory)** to move beyond the fixed 31 October 2026 snapshot. Each message advances all warehouses by one day. Demand consumes stock, low inventory triggers purchase orders, and shipments arrive on time or late. Watch the date, risk scores, alerts and exposure change on Overview. Open Data Health to see each day's stock movements. This mode uses synthetic records in a separate database. It does not connect to a company's live systems.
+**[Run the simulated factory](KAFKA_SETUP.md#simulated-factory)** to move beyond the fixed snapshot. A daily factory event advances the operating date across warehouses. Separate [intraday operations](CONTINUOUS.md#intraday-simulation) can change sales, orders, shipments or receipts without advancing the date. Check **Live factory activity** even when the same parts remain at the top of Priority alerts.
 
 **Live factory activity** on Overview shows the last eight completed operations with recorded stock and risk changes for the operating day and warehouse selection. Click a part to inspect inventory. An ETA change can leave the physical count unchanged.
 
@@ -104,7 +155,7 @@ Open **[SupplyPulse on localhost](http://localhost:8050/login)** on the computer
 | Email | `planner@supplypulse.io` |
 | Password | `PlannerPass!2026` |
 
-On a fresh installation, **Overview** with **All warehouses** selected should show **6 actionable alerts** and **8 stockpoints at risk**. A stockpoint means one part at one warehouse. If you see these counts, you are ready to explore.
+On **Overview**, select **All warehouses** and look for the pressure control valve at `W-CASE`. **Stockpoints at risk** counts high or critical part–warehouse pairs. **Stockpoints with open alerts** counts those with an open component alert. The totals can differ because alert rules also consider warning signals, time and case status.
 
 ### Optional expanded dataset for all 61 suppliers
 
@@ -142,7 +193,7 @@ The backup order reduces the expected shortage by **100 valves**. It arrives on 
 | What can we do about it? | **Scenario Lab** compares the current plan, a disruption and a response. **Executive Scorecard** summarizes supplier risk and exposure. |
 | Can I trust the inputs? | **Data Health** shows source dates, gaps and import checks. **Model Validation** compares predictions with recorded outcomes and simpler methods. |
 
-**When will I see another user's changes?** Overview checks for updates every 10 seconds while open. It keeps your applied warehouse and refreshes the cards, priority alerts and any expanded stockpoint table together. Use **Apply and refresh** to change warehouse or check immediately. A delivery can cause a second update when the background scoring job finishes.
+**When will I see another user's changes?** In the connected workspace, Overview listens for changes and runs a backup check every 10 seconds. It keeps your applied warehouse and refreshes the cards, priority alerts and any expanded stockpoint table together. Use **Apply and refresh** to change warehouse or check immediately. A delivery can cause a second update when the background scoring job finishes.
 
 **Why does Model Validation show a saved date?** The page can show a dated PortWatch replay and Olist summary while it calculates results from local files. The graphs and seller rows update automatically when ready. Each API worker reuses the historical results until the input files change or the worker restarts. Without the raw files, the page identifies the saved results it can show.
 
@@ -194,6 +245,7 @@ Public weather, port and economic data can help explain a disruption. Their avai
 | Python, pandas, scikit-learn and XGBoost | Prepare data, forecast demand and estimate delay and stockout risk. |
 | FastAPI and a background worker | Serve dashboard data and process queued jobs. Explore the [local API documentation](http://localhost:8000/docs). |
 | Plotly Dash | Displays interactive charts, maps, alerts and scenario comparisons. |
+| Apache Kafka | Carries factory events to Python workers. The workers apply the business rules and update the database. |
 | Docker Compose and Apache Airflow | Compose runs the local services. Airflow can schedule recurring pipeline runs separately. |
 
 ## Further reading
@@ -222,17 +274,23 @@ Public weather, port and economic data can help explain a disruption. Their avai
 
 </details>
 
-<details>
-<summary>Developer tests and recorded results</summary>
+## Tests and verification
+
+[![SupplyPulse CI](https://github.com/Vis-07/supplypulse/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Vis-07/supplypulse/actions/workflows/ci.yml)
+
+Open the badge to inspect the latest GitHub Actions runs. The [CI workflow](.github/workflows/ci.yml) runs lint checks, prepares PostgreSQL, runs tests with coverage and audits dependencies. The dated report below describes an earlier revision.
 
 For a focused check, activate a Python 3.11 virtual environment in the project root and run these commands.
 
 ```sh
 python -m pip install -e ".[dev]"
-python -m pytest -q tests/test_overview_map.py
+python -m pytest -q tests/test_overview_map.py tests/test_factory_simulation.py tests/test_business_operations.py tests/test_live_page_updates.py tests/test_approval_selection.py tests/test_live_receipt_guidance.py tests/test_synthetic_quotes.py tests/test_workspace_modes.py
 ```
 
 Use a separate populated PostgreSQL test database for the full suite. Follow the [verification guide](docs/IMPLEMENTATION_VERIFICATION.md) for the test environment.
+
+<details>
+<summary>Historical verification report</summary>
 
 <!-- BEGIN AUTO_METRICS:README_TESTS -->
 Run the automated test suite with PostgreSQL enabled. The recorded run on 2026-12-06 had **321 passed**, 0 failed and 0 skipped. See [software verification](docs/software_verification.json) for the environment and tested revision.
