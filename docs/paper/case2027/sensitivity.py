@@ -80,6 +80,8 @@ def extra(name,dataset,t,v,h,c,xt,m,X,pred,base,p,q,weeks,W,ci):
             totals.append([loss(s,y[idx]).mean() for s in (raw[idx],q[idx],oracle)])
         print('imposed',rate,np.mean(totals,axis=0))
     rows=[]
+    from monitor import replay
+    followup=[]
     for day in pd.date_range(end=pd.Timestamp('2018-08-16'),periods=28,freq='14D'):
         cut=day-pd.Timedelta(days=90)
         tr=dataset[dataset.date.lt(cut)&dataset.end.lt(cut)]
@@ -92,8 +94,16 @@ def extra(name,dataset,t,v,h,c,xt,m,X,pred,base,p,q,weeks,W,ci):
         a=score(te)
         b=applymap(fit,a)
         yy=te.y.to_numpy()
+        followup.extend(replay(te,day,a,b))
         rows.append([day.date(),tr.y.mean(),logit(ca.y.mean())-logit(tr.y.mean()),len(tr),len(ca),len(te),ca.y.mean(),yy.mean(),logit(yy.mean())-logit(ca.y.mean()),(loss(b,yy)-loss(a,yy)).mean(),a.mean()-yy.mean(),b.mean()-yy.mean(),fitmap(a,yy).coef_[0,0],fitmap(b,yy).coef_[0,0],auc(yy,a)])
     out=pd.DataFrame(rows,columns='start train_rate known train_n cal_n test_n cal_rate test_rate shift delta raw_gap adjusted_gap raw_slope adjusted_slope auc'.split())
+    follow=pd.DataFrame(followup)
+    follow.to_csv('refit_monitor.csv',index=False)
+    groups=follow.groupby('start')
+    assert np.allclose(groups.delta_total.first().to_numpy()/out.test_n,out.delta)
+    for w in [2,5,8,14]:
+        part=follow[follow.week<=w].groupby('start')
+        print('monitor replay',w,pd.crosstab(np.sign(part.delta_total.first()),part.signal.max()))
     band=0.005
     print('materiality',band,(out.delta < -band).sum(),(out.delta.abs() <= band).sum(),(out.delta > band).sum())
     correlations(out)

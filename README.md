@@ -255,11 +255,24 @@ Public weather, port and economic data can help explain a disruption. Their avai
 - **Scoring** · [Risk methodology](docs/RISK_METHODOLOGY.md) · [Supplier warnings](docs/SUPPLIER_WARNINGS.md) · [Order warnings](docs/ORDER_WARNINGS.md)
 - **Evaluation** · [Validation report](docs/VALIDATION_REPORT.md) · [Public seller benchmark](docs/PUBLIC_SELLER_VALIDATION.md) · [Software verification](docs/IMPLEMENTATION_VERIFICATION.md)
 
+### Why the Olist results differ
+
+The [delivery-alert paper analysis](docs/paper/case2027/EVIDENCE.md) and the application benchmark answer different questions. Their AUCs are measured on different orders.
+
+| Evaluation | Test orders | Late rate | Tree ROC-AUC | Comparator ROC-AUC |
+|---|---:|---:|---:|---|
+| [Application at order placement](src/supplypulse/models/train.py) | 14,471 | 4.3% | 0.612 | 0.617 using negative distance |
+| [Paper, checkout alerts](docs/paper/case2027/evaluate.py) | 19,132 | 3.53% | 0.773 | 0.569 using a schedule lookup |
+
+Both use promised duration. The application splits warehouse rows chronologically 70/15/15 and uses elapsed time, seller history, distance and weight among other features. The paper uses completed single-seller orders, calendar days to promise, and purchase-date cutoffs at the 60th and 80th percentiles. It excludes orders with unexpired promises from training and calibration at the next cutoff. The schedule comparator estimates a smoothed historical late rate by promised duration. These results do not establish an improvement on the application test set.
+
+[Analysis code](docs/paper/case2027/) · [Weekly monitoring audit](docs/paper/case2027/refit_monitor.csv) · [Checksums](docs/paper/case2027/SHA256SUMS.txt)
+
 <details>
 <summary>Recorded model benchmarks and limitations</summary>
 
 <!-- BEGIN AUTO_METRICS:README_ML -->
-- **Early-Warning Stockout Classifier (Primary Synthetic Cohort)**: Across test rows NOT yet below safety stock (N = 34,113, prevalence 4.0%), calibrated XGBoost achieves **0.943 ROC-AUC** (cluster bootstrap `0.943` 95% CI `[0.932, 0.950]`), **0.352 PR-AUC**, and **0.385 Precision@Top-5%**, compared against the analytical statistical stockout baseline (Full holdout cohort N = 39,609, prevalence 11.1%: **0.953 ROC-AUC**, 95% CI `[0.946, 0.960]`, **0.705 PR-AUC**, ECE `0.0036`; 5-split rolling-origin CV achieves **0.955 ± 0.007** ROC-AUC).
+- **Early-Warning Stockout Classifier (Primary Synthetic Cohort)**: Across test rows NOT yet below safety stock (N = 34,113, prevalence 4.0%), calibrated XGBoost achieves **0.943 ROC-AUC** (cluster bootstrap `0.943` 95% CI `[0.932, 0.950]`), **0.352 PR-AUC**, and **0.385 Precision@Top-5%**, versus 0.613 ROC-AUC for the statistical baseline on the same subset. On the separate full holdout (39,609 rows, 11.1% prevalence), calibrated XGBoost and calibrated logistic regression both score 0.953 ROC-AUC, and the statistical baseline scores 0.612. See the [validation tables](docs/VALIDATION_REPORT.md).
 - **External Data Contextual Role (5-Seed Ablation)**: Five-seed ablation confirms local inventory dominates predictive accuracy (`0.9541` $\rightarrow$ `0.9539` ROC-AUC; +external paired ΔROC `-0.0002 ± 0.0005`, early-warning ΔPR `+0.0023 ± 0.0052`), while external feeds supply route-level evidence.
 - **Supplier Delay Model (`xgboost_calibrated`)**: Achieves **0.904 ROC-AUC** (early-warning non-degraded supplier subset ROC-AUC **0.823**).
 - **Zero-Leakage Real-World Logistics Benchmarks (Lead Benchmarks)**:

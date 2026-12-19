@@ -28,3 +28,19 @@ assert 950-81+(675-81)*10==6809
 for name in ('policy','origins','workload'):
     assert Path(name+'.pdf').read_bytes().startswith(b'%PDF')
 print('Aggregate checks passed')
+
+# Recompute signals from counts, without using the beta quantile implementation.
+refits=pd.read_csv('refit_monitor.csv')
+assert refits.start.nunique()==28
+assert np.array_equal(binom.cdf(refits.late,refits.mature,1/11)<.05/14,refits.signal)
+for week,expected in [(2,(0,0)),(5,(7,1)),(8,(9,1))]:
+    snapshot=refits[refits.week==week]
+    assert len(snapshot)==28
+    triggered=refits[(refits.week<=week)&refits.signal].drop_duplicates('start')
+    assert ((triggered.delta_total>0).sum(),(triggered.delta_total<0).sum())==expected
+assert w.added.iloc[4]-w.mature.iloc[4]==950
+import ast
+cohort=next(row for row in lines if row.startswith('week5 cohort'))
+assert cohort.startswith('week5 cohort 1098 39 950 38 ')
+assert sum(n//20 for n in ast.literal_eval(cohort.split('weekly slots ')[1].rsplit(' ',1)[0]))==950
+print('Refit and queue checks passed')
