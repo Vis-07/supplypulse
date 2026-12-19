@@ -81,6 +81,8 @@ def extra(name,dataset,t,v,h,c,xt,m,X,pred,base,p,q,weeks,W,ci):
         print('imposed',rate,np.mean(totals,axis=0))
     rows=[]
     from monitor import replay
+    import extended
+    checks=[]
     followup=[]
     for day in pd.date_range(end=pd.Timestamp('2018-08-16'),periods=28,freq='14D'):
         cut=day-pd.Timedelta(days=90)
@@ -94,10 +96,12 @@ def extra(name,dataset,t,v,h,c,xt,m,X,pred,base,p,q,weeks,W,ci):
         a=score(te)
         b=applymap(fit,a)
         yy=te.y.to_numpy()
+        checks.extend(extended.follow(te,day,a,b))
         followup.extend(replay(te,day,a,b))
         rows.append([day.date(),tr.y.mean(),logit(ca.y.mean())-logit(tr.y.mean()),len(tr),len(ca),len(te),ca.y.mean(),yy.mean(),logit(yy.mean())-logit(ca.y.mean()),(loss(b,yy)-loss(a,yy)).mean(),a.mean()-yy.mean(),b.mean()-yy.mean(),fitmap(a,yy).coef_[0,0],fitmap(b,yy).coef_[0,0],auc(yy,a)])
     out=pd.DataFrame(rows,columns='start train_rate known train_n cal_n test_n cal_rate test_rate shift delta raw_gap adjusted_gap raw_slope adjusted_slope auc'.split())
     follow=pd.DataFrame(followup)
+    extended.report(checks,out,follow)
     follow.to_csv('refit_monitor.csv',index=False)
     groups=follow.groupby('start')
     assert np.allclose(groups.delta_total.first().to_numpy()/out.test_n,out.delta)

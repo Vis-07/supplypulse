@@ -31,3 +31,13 @@ An author who did not run the original evaluation should create a fresh Python 3
     python verify_outputs.py rerun.txt
 
 Inspect all three generated PDFs against the reference plots. PDF metadata and floating-point rounding can differ across environments. Compare the substantive outputs using this map. Record the reviewer, date, environment, discrepancies, corrections and approval in a separate review record. This protocol does not certify that an independent author has performed the review.
+
+## Promise-length and removed-alert sensitivity checks
+
+Table X uses monitor_intervals.csv. A sign of 1 means recalibration increased final loss, and -1 means it reduced loss. A band of 0.005 excludes absolute changes no larger than 0.005 units per order. This selection differs from requiring at least one added alert. Counts are cumulative through the reported week. The 95% Clopper-Pearson intervals treat refits as independent for description only. Overlapping histories and the exploratory design limit inference.
+
+The 224 rows of monitor_extensions.csv represent eight common looks for each of 28 periods. The original monitor checks additions using 0.05/14. The symmetric variant allocates 0.05/28 to each tail per look, keeping the original 14-look budget. It warns when the upper bound for additions is below 1/11 or the lower bound for removals exceeds 1/11. Neither tail establishes the net loss when both groups change.
+
+The weighted variant monitors additions only. It requires at least 100 matured additions across all groups. It weights one-sided binomial upper bounds for promises of at most 14, 15 to 28 and over 28 calendar days by the proportions of all added orders seen by each check. Each bound uses 0.05/42. An unobserved outcome stratum receives upper bound 1. A missing weighted point estimate means a nonempty stratum had no matured orders or no alerts were added. Weights never use future enrollment. These conservative choices were made after observing the February error. The original signals all had at least 100 matured orders, so the size rule alone would not have changed the result. The weighting and more conservative bounds are tested jointly.
+
+Run evaluate.py on the inputs listed above, then verify_outputs.py against the new log. The extension writes two CSV files without changing the original log layout.
