@@ -94,6 +94,8 @@ def extra(name,dataset,t,v,h,c,xt,m,X,pred,base,p,q,weeks,W,ci):
         yy=te.y.to_numpy()
         rows.append([day.date(),tr.y.mean(),logit(ca.y.mean())-logit(tr.y.mean()),len(tr),len(ca),len(te),ca.y.mean(),yy.mean(),logit(yy.mean())-logit(ca.y.mean()),(loss(b,yy)-loss(a,yy)).mean(),a.mean()-yy.mean(),b.mean()-yy.mean(),fitmap(a,yy).coef_[0,0],fitmap(b,yy).coef_[0,0],auc(yy,a)])
     out=pd.DataFrame(rows,columns='start train_rate known train_n cal_n test_n cal_rate test_rate shift delta raw_gap adjusted_gap raw_slope adjusted_slope auc'.split())
+    band=0.005
+    print('materiality',band,(out.delta < -band).sum(),(out.delta.abs() <= band).sum(),(out.delta > band).sum())
     correlations(out)
     out.to_csv('origins.csv',index=False)
     print('origins',out['shift'].corr(out.delta),out['shift'].corr(out.delta,method='spearman'),(out.delta<0).sum(),(out.delta>0).sum(),(out['shift']*out.delta<0).sum(),out.auc.min(),out.auc.max())

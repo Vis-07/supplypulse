@@ -144,6 +144,9 @@ def study(a,name,cols):
             axis.grid(alpha=.2)
         panel.savefig('workload.pdf')
         print('blocks',np.bincount(weeks),means(y),means(raw_scores>=1/11),means(q>=1/11))
+    if name=='Olist':
+        from monitor import monitor
+        monitor(h,c,pred(h),q)
     from sensitivity import extra
     extra(name,dataset,t,v,h,c,xt,m,X,pred,base,p,q,weeks,W,ci)
     original=t,v,h,xt,y
@@ -180,7 +183,7 @@ def study(a,name,cols):
             print(a,flag.sum(),flag@y,cost(a))
     right.plot(ratios,np.minimum(ratios*y.mean(),1-y.mean()),'k:',label='Best constant')
     right.set(xscale='log',xlabel='Miss / false alert cost',ylabel='Loss per order')
-    left.set(xlabel='Mean score',ylabel=name+' late fraction',xlim=(-.03,1.03),ylim=(-.03,1.03))
+    left.set(xlabel='Mean score',ylabel=name+' late rate',xlim=(-.03,1.03),ylim=(-.03,1.03))
     if not row: left.set(xlim=(0,.36),ylim=(0,.36))
     for z in [left,right]: z.grid(alpha=.2)
     left.legend(fontsize=7,loc='upper left')
