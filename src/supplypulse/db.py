@@ -55,8 +55,11 @@ def init_schema() -> None:
                     continue
                 log.info("applying %s", f.name)
                 cur.execute(f.read_text(encoding="utf-8"))
+            from supplypulse.data_gen.sample_integrity import repair_sample
             from supplypulse.data_gen.sample_receipts import restore_receipts
             restore_receipts(cur)
+            repair_sample(cur)
+            cur.execute("ALTER TABLE dwh.supplier_components VALIDATE CONSTRAINT sourcing_share_fraction")
         conn.commit()
     finally:
         conn.close()

@@ -37,7 +37,7 @@ def load_operations(conn):
                                             criticality="A", category="Machinery", unit_cost=100)])
     _write(conn, "dwh.dim_warehouse", [dict(warehouse_id=WAREHOUSE, warehouse_name="Rotterdam case warehouse",
                                             country_iso3="NLD", lat=51.92, lon=4.48)])
-    _write(conn, "dwh.supplier_components", [dict(supplier_id=SUPPLIER, component_id=COMPONENT, share_pct=100,
+    _write(conn, "dwh.supplier_components", [dict(supplier_id=SUPPLIER, component_id=COMPONENT, share_pct=1.0,
                                                   is_primary=True, contract_lead_time_days=20)])
     orders, lots, received = [], [], {}
     # Earlier receipts establish the supplier's normal 20-day lead time. The three
