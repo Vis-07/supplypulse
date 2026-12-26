@@ -3,6 +3,7 @@
 import os
 import subprocess
 import sys
+from datetime import timedelta
 from pathlib import Path
 
 from sqlalchemy import text
@@ -11,6 +12,7 @@ from supplypulse.db import get_engine
 from supplypulse.streaming.business import day, setup
 from supplypulse.streaming.calendar_day import tick, today
 from supplypulse.streaming.erp import active
+from supplypulse.streaming.reconciliation import reconcile
 from supplypulse.streaming.workspaces import LIVE
 
 FEEDS = {
@@ -35,7 +37,37 @@ def backup():
     return f"Verified archive directory · {path.name}"
 
 
+def recovery_targets(rows):
+    """Retry only safe jobs after the normal task retry window."""
+    transient = ("ConnectionError", "ReadTimeout", "ConnectTimeout", "Timeout", "HTTPError 5")
+    for job, result, age in rows:
+        if job not in {*FEEDS, "calendar", "quality"}:
+            continue
+        if result in {"Running", "Interrupted"} and age >= timedelta(minutes=25):
+            yield job
+        elif (job in FEEDS and age >= timedelta(minutes=5 if job in {"news", "weather"} else 30)
+              and result.startswith("Failed")
+              and any(reason in result for reason in transient)):
+            yield job
+
+
 def perform(engine, job):
+    if job == "recovery":
+        with engine.connect() as c:
+            rows = c.execute(text("""
+                SELECT job,result,now()-coalesce(finished,started) FROM serving.schedule_runs
+                ORDER BY job
+            """)).all()
+        recovered, failed = [], []
+        for target in recovery_targets(rows):
+            try:
+                run(target, recovering=True)
+                recovered.append(target)
+            except Exception:
+                failed.append(target)
+        if failed:
+            raise ValueError("Recovery failed for " + ", ".join(failed))
+        return "Recovered " + ", ".join(recovered) if recovered else "No recovery due"
     if job == "backup":
         return backup()
     if job == "calendar":
@@ -51,6 +83,8 @@ def perform(engine, job):
 
         results = refresh(engine, force=True, names=FEEDS[job])
         apply_ready(engine)
+        if sorted(name for name, _, _ in results) != sorted(FEEDS[job]):
+            raise ValueError("Incomplete public source results")
         if any(s not in {"ready", "stale"} for _, s, _ in results):
             raise ValueError("Check public source status: " + str(results))
         return " · ".join(f"{name} {status} ({count})" for name, status, count in results)
@@ -73,7 +107,8 @@ def perform(engine, job):
                 else "Waiting for complete outcomes"
             )
     if job in {"quality", "review"}:
-        with engine.connect() as c:
+        with engine.connect().execution_options(isolation_level="REPEATABLE READ") as c:
+            current = day(c)
             result = (
                 c.execute(
                     text("""SELECT count(*) points,
@@ -85,16 +120,22 @@ def perform(engine, job):
              ON i.component_id=s.component_id AND i.warehouse_id=s.warehouse_id AND s.as_of_date=i.date
              LEFT JOIN dwh.fact_demand_daily d ON d.date=i.date AND d.component_id=i.component_id AND d.warehouse_id=i.warehouse_id
              WHERE i.date=:date"""),
-                    dict(date=day(c)),
+                    dict(date=current),
                 )
                 .mappings()
                 .one()
             )
             if result.invalid or not result.points or not result.forecasts or result.failed_events:
                 raise ValueError(str(dict(result)))
+            checked = reconcile(c, current)
+            previous = current - timedelta(days=1)
+            if c.scalar(text("""SELECT EXISTS(SELECT 1 FROM serving.processed_events
+                    WHERE event_type='factory.day' AND details->>'snapshot'=CAST(:d AS text))"""), {"d": previous}):
+                checked += reconcile(c, previous)
+            summary = f"{checked} balances reconciled through {current}"
             if job == "review":
                 return (
-                    str(dict(result))
+                    summary + " · " + str(dict(result))
                     + " · last 30 days "
                     + str(
                         c.execute(
@@ -104,20 +145,25 @@ def perform(engine, job):
                         ).one()
                     )
                 )
-            return f"{result.points} stockpoints checked · {result.invalid} invalid · {result.forecasts} forecast rows"
+            return f"{summary} · {result.points} points · {result.invalid} invalid · {result.forecasts} forecasts"
     raise ValueError("Unknown job")
 
 
-def run(job):
+def run(job, *, recovering=False):
     engine = get_engine()
     if not active() or engine.url.database != LIVE or os.getenv("OPERATING_MODE") != "real":
         raise RuntimeError("Requires real-time synthetic workspace")
     with engine.begin() as c:
         c.execute(text("SELECT pg_advisory_xact_lock(7823490)"))
         setup(c)
-        c.execute(
-            text("""INSERT INTO serving.schedule_runs(job,started,result) VALUES(:j,now(),'Running')
-        ON CONFLICT(job) DO UPDATE SET started=now(),finished=NULL,result='Running'"""),
+        if recovering:
+            row = c.execute(text("""SELECT job,result,now()-coalesce(finished,started)
+                FROM serving.schedule_runs WHERE job=:j FOR UPDATE"""), {"j": job}).first()
+            if not row or not list(recovery_targets([row])):
+                return
+        started = c.scalar(
+            text("""INSERT INTO serving.schedule_runs(job,started,result) VALUES(:j,clock_timestamp(),'Running')
+        ON CONFLICT(job) DO UPDATE SET started=excluded.started,finished=NULL,result='Running' RETURNING started"""),
             dict(j=job),
         )
     result = "Interrupted"
@@ -129,7 +175,8 @@ def run(job):
         raise
     finally:
         with engine.begin() as c:
-            c.execute(text("UPDATE serving.schedule_runs SET finished=now(),result=:r WHERE job=:j"), dict(j=job, r=result))
+            c.execute(text("""UPDATE serving.schedule_runs SET finished=now(),result=:r
+                WHERE job=:j AND started=:started"""), dict(j=job, r=result, started=started))
 
 
 if __name__ == "__main__":
