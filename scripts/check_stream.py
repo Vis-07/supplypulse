@@ -42,16 +42,18 @@ def check_factory(engine, producer):
                 continue
             assert conn.scalar(text("SELECT max(date) FROM dwh.fact_inventory_daily")) == day
             rows = conn.execute(
-                text("""SELECT i.component_id,i.warehouse_id,i.on_hand AS opening,j.on_hand AS closing,
+                text("""SELECT j.component_id,j.warehouse_id,
+                        CASE WHEN f.activated_on=j.date THEN 0 ELSE i.on_hand END AS opening,j.on_hand AS closing,
                         j.on_order,d.demand_qty,r.score
-                    FROM dwh.fact_inventory_daily i
-                    LEFT JOIN dwh.fact_inventory_daily j ON j.component_id=i.component_id
-                        AND j.warehouse_id=i.warehouse_id AND j.date=:day
-                    LEFT JOIN dwh.fact_demand_daily d ON d.component_id=i.component_id
-                        AND d.warehouse_id=i.warehouse_id AND d.date=:day
-                    LEFT JOIN serving.risk_scores_stockpoint r ON r.component_id=i.component_id
-                        AND r.warehouse_id=i.warehouse_id AND r.as_of_date=:day
-                    WHERE i.date=:prior"""),
+                    FROM dwh.fact_inventory_daily j
+                    LEFT JOIN dwh.factory_routes f ON f.component_id=j.component_id AND f.destination=j.warehouse_id
+                    LEFT JOIN dwh.fact_inventory_daily i ON j.component_id=i.component_id
+                        AND j.warehouse_id=i.warehouse_id AND i.date=:prior
+                    LEFT JOIN dwh.fact_demand_daily d ON d.component_id=j.component_id
+                        AND d.warehouse_id=j.warehouse_id AND d.date=:day
+                    LEFT JOIN serving.risk_scores_stockpoint r ON r.component_id=j.component_id
+                        AND r.warehouse_id=j.warehouse_id AND r.as_of_date=:day
+                    WHERE j.date=:day"""),
                 dict(day=day, prior=event.snapshot),
             ).all()
             points = {(r["component_id"], r["warehouse_id"]): r for r in detail["rows"]}
@@ -60,7 +62,7 @@ def check_factory(engine, producer):
             for row in rows:
                 point = points[row.component_id, row.warehouse_id]
                 assert row.opening == point["opening"] and row.on_order == point["on_order"]
-                assert row.opening + point["received"] - point["consumed"] == point["closing"]
+                assert row.opening + point["received"] + point.get("transfer_net", 0) - point["consumed"] == point["closing"]
                 extra = row.demand_qty - point["consumed"] - point["shortage"]
                 if extra:
                     assert detail.get("sales_required") and 1 <= extra <= 3

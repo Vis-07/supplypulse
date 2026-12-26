@@ -278,7 +278,9 @@ def test_factory_reconciliation_and_reorder(monkeypatch):
     c = MagicMock()
     point = SimpleNamespace(component_id="C1", warehouse_id="W01", supplier_id="S1", avg_daily_usage=5,
                             contract_lead_time_days=8, on_hand=0, safety_stock=10, reorder_point=30, unit_cost=20)
-    c.execute.return_value.mappings.return_value.all.return_value = [point]
+    # SQLAlchemy mappings expose keys. This isolated point has no factory contract.
+    c.execute.return_value.mappings.return_value.all.return_value = [vars(point)]
+    c.scalar.return_value = None
     stamp = datetime(2026, 11, 2)
     row, = factory._balances(c, stamp.date(), stamp, 7, received)
     assert row["opening"] + row["received"] == row["closing"] + row["consumed"]

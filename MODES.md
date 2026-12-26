@@ -16,7 +16,7 @@ Each signed-in page shows its operating date and last recorded change in IST. A 
 
 Use a local Docker PostgreSQL demo instance with the default supplypulse role and the images built per CONTINUOUS.md. Do not run these database creation steps again on an installed system. The original simulation must be paused. Keep an independent pg_dump backup. Do not share these local demo credentials or the database creation role with production services.
 
-1. Follow CONTINUOUS.md for a new or existing expanded `supplypulse_demo_streamconnected` database. Use migrations through 026 or later.
+1. Follow CONTINUOUS.md for a new or existing expanded `supplypulse_demo_streamconnected` database. Use migrations through 028 or later.
 2. Repeat the **new database** instructions in CONTINUOUS.md with the name `supplypulse_demo_streamseed_v1` instead. Run migrations, both restore scripts and portfolio expansion only in this empty seed. Do not start any services against the seed. Disconnect from it before cloning.
 3. Run the following commands once, stopping if any creation fails. An existing name is a reason to inspect the installation before continuing.
 
@@ -56,12 +56,20 @@ In the real-time synthetic factory and accelerated simulation, open a component 
 | Option | Arrival | Fixed fee | Additional cost per unit | Quantity limit |
 | --- | --- | --- | --- | --- |
 | Air freight | Next day | ₹2,000 | 18% of unit cost | Outstanding quantity on an identifiable later receipt |
-| Backup | In two days | ₹1,200 | 12% of unit cost | Seven days of average use rounded up, minimum one |
-| Warehouse transfer | Next day | ₹500 | 2.5% of unit cost | Whole units above the donor's safety stock and 14 days of demand |
+| Backup | 2–4 days | ₹1,200 | 12% of unit cost | Qualified synthetic agreement capacity shared across destinations |
+| Warehouse transfer | One day plus one per full 1,500 km | ₹500 plus ₹1 per km | 2.5% of unit cost | Whole units above donor safety stock and three days of usage, less reservations |
 
-The minimum premium is ₹1 per unit. These are illustrative assumptions. A missing backup uses a fictional reserve source labeled `SIM-RESERVE-`. Donor stock is checked per offer and is not reserved across concurrent proposals. Confirm availability before execution.
+The minimum premium is ₹1 per unit. Distances use the great-circle distance between warehouse coordinates, rounded to the nearest kilometre. All prices, qualifications, travel times and capacities are synthetic. No backup offer appears without a matching valid agreement.
 
-The quotation list shows potential supply. A paid proposal requires a shortage, confirmed receipt inputs, timely arrival and a reduction in missed demand. An early shipment can move the shortage to another day without reducing it. In that case the option is excluded. If the plan already covers demand, monitoring remains available. Manager approval records a decision. The planner still tracks implementation and records physical deliveries separately.
+The quotation list shows potential supply. A paid proposal requires a shortage, confirmed receipt inputs, timely arrival and a reduction in missed demand. An early shipment can move the shortage to another day without reducing it. In that case the option is excluded. If the plan already covers demand, monitoring remains available.
+
+Manager approval of a simulated standby or transfer option reserves the shared units. Assign the action and choose **Executing** with a workflow reference before the operating date changes. Otherwise the hold expires. A planner can cancel before dispatch. At the next factory tick, the system checks availability again. Blocked actions move no goods. A transfer leaves donor stock once and enters destination stock on its ETA. A standby purchase generates a factory order and shipment that can arrive late. Only received movements can be verified. Air freight remains a planning comparison. No action sends an external order.
+
+## Synthetic network assumptions
+
+The October expansion seeds 53 regular component contracts and 36 standby agreements for criticality A and B parts with same-category tier-one alternatives. Standby qualification is a scenario assumption. Regular sourcing shares, supplier counts and historical purchases stay unchanged. Daily capacity is per supplier and part across warehouses, initially 14 days of baseline usage rounded up for normal production and half that quantity rounded down for standby. Agreements run through 31 October 2031. Renew them before simulating beyond that date. Standard daily orders of at least 250 units split into two shipment lots with promises two days apart.
+
+Twelve regional stocking routes start inactive. Once the source can spare seven days of the new site's usage while keeping safety stock plus three days of existing usage, the factory reallocates those units at the opening of a day. It moves one quarter of the previous site's usage to the new location and divides its reorder and safety levels. This initial redistribution happens within a single daily step. Later planner transfers use distance-based transit. The factory activity table shows net transfers and deferred procurement units.
 
 ## Repeatable checks
 

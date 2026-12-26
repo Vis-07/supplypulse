@@ -1781,6 +1781,9 @@ def approve_action(alert_id: int, body: ApproveAction, auth_user: UserContext = 
         selected = next((o for o in costed if o["action_type"] == body.action_type), None)
     if selected is None:
         raise HTTPException(422, "Select an available costed option for this alert")
+    if (body.decision == "approve" and (selected.get("quote_id") or "").startswith("SIMQ-")
+            and selected["action_type"] in {"switch_backup_supplier", "transfer_buffer_stock"}):
+        raise HTTPException(409, "Review a planner proposal to reserve shared factory capacity.")
     # Strictly attribute audit entry to cryptographically verified user and role
     audit_user = f"{auth_user.user} ({auth_user.role})"
 

@@ -51,9 +51,11 @@ def verify(first):
             ):
                 raise SystemExit(f"Expected exactly one sales batch on {day}")
             rows = c.execute(
-                text("""SELECT i.component_id,i.warehouse_id,i.on_hand,i.on_order,p.on_hand AS opening,
+                text("""SELECT i.component_id,i.warehouse_id,i.on_hand,i.on_order,
+                CASE WHEN f.activated_on=i.date THEN 0 ELSE p.on_hand END AS opening,
                 d.demand_qty,r.score,r.model_version FROM dwh.fact_inventory_daily i
                 LEFT JOIN dwh.fact_inventory_daily p ON (p.component_id,p.warehouse_id,p.date)=(i.component_id,i.warehouse_id,i.date-1)
+                LEFT JOIN dwh.factory_routes f ON f.component_id=i.component_id AND f.destination=i.warehouse_id
                 LEFT JOIN dwh.fact_demand_daily d ON (d.component_id,d.warehouse_id,d.date)=(i.component_id,i.warehouse_id,i.date)
                 LEFT JOIN serving.risk_scores_stockpoint r ON (r.component_id,r.warehouse_id,r.as_of_date)=(i.component_id,i.warehouse_id,i.date)
                 WHERE i.date=:day"""),
@@ -74,7 +76,7 @@ def verify(first):
                 if (
                     row.opening != x["opening"]
                     or row.on_order != x["on_order"]
-                    or row.on_hand != max(0, row.opening + x["received"] - x["consumed"] - units)
+                    or row.on_hand != max(0, row.opening + x["received"] + x.get("transfer_net", 0) - x["consumed"] - units)
                     or row.score is None
                     or not 0 <= row.score <= 100
                     or not row.model_version

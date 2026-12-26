@@ -1773,6 +1773,9 @@ def supplier_detail(sid):
         graph(fig_leadtime(lt["series"])) if lt.get("series") else planning.notice("Delivery history unavailable for this supplier."),
         html.Nav([planning.link("Open purchase orders", "orders", supplier_id=sid)], className="ops-links"),
         html.H4("Dependent components"),
+        html.Ul([html.Li(f"{r['component_id']} · simulated standby supplier {r['supplier_id']} · "
+                         f"{r['daily_units']} units/day shared across warehouses · {r['lead_days']} days lead time")
+                 for r in br.get("standby_agreements", [])]) if br.get("standby_agreements") else None,
         html.Nav([planning.link(f"{c['component_name']} ({c['component_id']})", "inventory", component_id=c["component_id"])
                   for c in s.get("components", [])], className="ops-links"),
     ])

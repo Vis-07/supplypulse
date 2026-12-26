@@ -4,7 +4,7 @@ from __future__ import annotations
 import json
 import logging
 import math
-from dataclasses import asdict
+from dataclasses import asdict, replace
 
 import pandas as pd
 from sqlalchemy import text
@@ -23,7 +23,7 @@ from supplypulse.risk.alerts import (
     stockpoint_series,
 )
 from supplypulse.risk.evidence import EvidenceBuilder
-from supplypulse.risk.interventions import InterventionQuote
+from supplypulse.risk.interventions import InterventionQuote, Receipt
 from supplypulse.risk.planning_context import component_context, stock_plan, supplier_context
 from supplypulse.risk.prescriptive import calculate_expected_loss, generate_prescriptive_actions
 from supplypulse.risk.receipts import outstanding_receipts, receipt_plan_history
@@ -236,20 +236,27 @@ def _component_economics(eng, s, unit_cost, criticality, backup, schedule=None):
     if schedule is None:
         schedule = outstanding_receipts(eng, as_of, **params)
     plan = stock_plan(as_of, s.on_hand, s.avg_daily_usage, schedule)
+    moving = pd.read_sql(text("""SELECT alert_id,units,eta FROM dwh.factory_allocations
+        WHERE component_id=:component_id AND destination=:warehouse_id AND kind='transfer_buffer_stock'
+        AND dispatched_on<=:as_of AND (received_on IS NULL OR received_on>:as_of)"""),
+        eng, params={**params, "as_of": as_of})
+    if not moving.empty:
+        plan = replace(plan, receipts=plan.receipts + tuple(
+            Receipt(f"TRANSFER-{r.alert_id}", None, r.units, r.eta) for r in moving.itertuples()))
     offers = pd.read_sql(text("""
         SELECT quote_id, action_type, source_id, order_id, shipment_id, available_units,
                revised_eta, fixed_cost, unit_premium
-          FROM dwh.intervention_quotes
+          FROM dwh.available_interventions
          WHERE component_id=:component_id AND warehouse_id=:warehouse_id
-           AND quoted_on <= :as_of AND valid_until >= :as_of AND revised_eta > :as_of
+           AND quoted_on <= :as_of AND valid_until >= :as_of AND revised_eta > :as_of AND available_units>0
     """), eng, params={**params, "as_of": as_of})
     if offers.quote_id.str.startswith("SIMQ-").any():
         from supplypulse.streaming.quotes import enabled
         if not enabled():
             offers = offers[~offers.quote_id.str.startswith("SIMQ-")]
-        elif not backup:
+        else:
             backup = next((r.source_id for r in offers.itertuples()
-                           if r.quote_id.startswith("SIMQ-") and r.source_id.startswith("SIM-RESERVE-")), None)
+                           if r.quote_id.startswith("SIMQ-") and r.action_type=="switch_backup_supplier"), None)
     quotes = tuple(InterventionQuote(**r) for r in offers.to_dict("records"))
     loss = calculate_expected_loss(s.p_stockout_14d, plan.avg_daily_usage, plan.on_hand, unit_cost, criticality, plan=plan)
     actions = generate_prescriptive_actions(loss["expected_loss_inr"], loss["units_short"], unit_cost, backup, criticality,

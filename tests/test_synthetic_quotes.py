@@ -16,6 +16,10 @@ def test_quote_coverage_and_limits():
             component_id="P",
             warehouse_id=warehouse,
             backup_supplier_id=backup,
+            backup_units=70,
+            backup_days=2,
+            lat=20,
+            lon=72,
             on_hand=stock,
             safety_stock=20,
             avg_daily_usage=10,
@@ -38,8 +42,8 @@ def test_quote_coverage_and_limits():
     )
     rows = quotes.offers(day, points, schedule)
     assert rows == quotes.offers(day, points, schedule)
-    assert len({q["qid"] for q in rows}) == 4
-    assert {q["src"] for q in rows} == {"S2", "SIM-RESERVE-S2", "W2", "SIM-AIR"}
+    assert len({q["qid"] for q in rows}) == 3
+    assert {q["src"] for q in rows} == {"S2", "W2", "SIM-AIR"}
     plan = StockPlan(day, 20, 10, (Receipt("PO", "SH", 37, day + timedelta(days=13)),))
     for q in rows:
         if q["wid"] != "W1":
@@ -52,10 +56,12 @@ def test_quote_coverage_and_limits():
             assert costed_movement(earlier, earlier.shortage(), quote) is None
         move = costed_movement(plan, plan.shortage(), quote)
         assert move and move.shortage_after.units < plan.shortage().units
-        assert q["qty"] == {"W2": 10, "SIM-AIR": 37, "S2": 70}[q["src"]]
+        assert q["qty"] == {"W2": 120, "SIM-AIR": 37, "S2": 70}[q["src"]]
     schedule.loc[0, "promised_date"] = day
-    points[1].on_hand = 160
-    assert len(quotes.offers(day, points, schedule)) == 2
+    points[1].on_hand = 50
+    assert len(quotes.offers(day, points, schedule)) == 1
+    points[0].backup_units = 0
+    assert not quotes.offers(day, points, schedule)
 
 
 def test_quotes_are_practice_only(monkeypatch):

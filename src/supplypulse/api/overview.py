@@ -126,6 +126,37 @@ def demo_scope(query, snapshot):
     return scope
 
 
+def delivery_kpis(query, snapshot, warehouse):
+    # One observation per PO with a receipt in the window. Include earlier lots
+    # of the same PO, but never attribute a later receipt to the snapshot.
+    return query(
+        """WITH received AS (
+            SELECT o.order_id, o.qty_ordered,
+                   CASE WHEN NOT EXISTS (SELECT 1 FROM dwh.fact_shipments other
+                       WHERE other.order_id=o.order_id AND (other.actual_arrival IS NULL
+                       OR other.actual_arrival>CAST(:d AS date))) THEN o.qty_received END AS balance,
+                   count(*) AS lots, count(s.qty_received) AS sized,
+                   sum(s.qty_received) AS units,
+                   sum(s.qty_received) FILTER (WHERE s.actual_arrival<=s.promised_arrival+1) AS timely,
+                   bool_and(s.actual_arrival<=s.promised_arrival+1) AS on_time,
+                   max(s.actual_arrival) AS last_arrival
+            FROM dwh.fact_orders o JOIN dwh.fact_shipments s USING(order_id)
+            WHERE s.actual_arrival<=CAST(:d AS date)
+              AND (CAST(:wh AS text) IS NULL OR o.warehouse_id=:wh)
+            GROUP BY o.order_id, o.qty_ordered, o.qty_received
+        ), per_order AS (
+            SELECT qty_ordered,
+                   CASE WHEN sized=lots THEN units WHEN lots=1 THEN balance END AS filled,
+                   CASE WHEN sized=lots THEN coalesce(timely,0)
+                        WHEN lots=1 THEN CASE WHEN on_time THEN balance ELSE 0 END END AS timely
+            FROM received WHERE last_arrival>CAST(:d AS date)-30
+        )
+        SELECT round(100*avg((timely>=0.98*qty_ordered)::int),1) AS otif,
+               round(100*avg(filled::numeric/nullif(qty_ordered,0)),1) AS fill
+        FROM per_order""", d=snapshot, wh=warehouse,
+    ).iloc[0]
+
+
 def overview_metrics(query, records, snapshot, warehouse):
     locations = records(query("SELECT warehouse_id, warehouse_name FROM dwh.dim_warehouse ORDER BY warehouse_name, warehouse_id"))
     if warehouse and not any(item["warehouse_id"] == warehouse for item in locations):
@@ -173,14 +204,7 @@ def overview_metrics(query, records, snapshot, warehouse):
            WHERE i.date=:d AND (CAST(:wh AS text) IS NULL OR i.warehouse_id=:wh)""",
         **params,
     ).iloc[0]
-    kpis = query(
-        """SELECT round(100*avg((s.delay_days<=1 AND o.qty_received>=0.98*o.qty_ordered)::int)::numeric,1) otif,
-                  round(100*avg(o.qty_received::float/nullif(o.qty_ordered,0))::numeric,1) fill
-           FROM dwh.fact_orders o JOIN dwh.fact_shipments s USING(order_id)
-           WHERE s.actual_arrival>CAST(:d AS date)-30 AND s.actual_arrival<=:d
-             AND (CAST(:wh AS text) IS NULL OR o.warehouse_id=:wh)""",
-        **params,
-    ).iloc[0]
+    kpis = delivery_kpis(query, snapshot, warehouse)
     inventory_complete = inventory.total > 0 and inventory.scored == inventory.total
     suppliers_complete = suppliers.total > 0 and suppliers.scored == suppliers.total
     exposure = None

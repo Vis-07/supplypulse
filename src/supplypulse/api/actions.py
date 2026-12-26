@@ -44,6 +44,9 @@ def build_router(require_permission, get_alert, audit):
                 cur.execute("SELECT * FROM serving.mitigation_actions WHERE alert_id=%s", (alert_id,))
                 row = cur.fetchone()
                 current = dict(zip([d[0] for d in cur.description], row)) if row else {"state": "proposed", "alert_id": alert_id}
+                cur.execute("SELECT state,units,source_id,destination,eta,order_id,received_on "
+                            "FROM dwh.factory_allocations WHERE alert_id=%s", (alert_id,))
+                current["allocation"] = next(iter(rows(cur)), None)
                 if current.get("proposal_version") and user.role in ("planner", "manager", "admin"):
                     cur.execute("""SELECT * FROM serving.mitigation_proposals WHERE alert_id=%s
                                    ORDER BY revision DESC""", (alert_id,))
@@ -51,6 +54,14 @@ def build_router(require_permission, get_alert, audit):
                 can_edit = ("alerts.acknowledge" in get_permissions_for_role(user.role)
                             and planner_access(user.role, user.user, case.get("assigned_owner")))
                 allowed = TRANSITIONS.get(current["state"], ()) if can_edit else ()
+                if allowed and current["allocation"]:
+                    phase = current["allocation"]["state"]
+                    if phase == "received":
+                        allowed = ("verified_complete",)
+                    elif phase in ("expired", "blocked", "queued"):
+                        allowed = ("cancelled",)
+                    elif phase in ("in_transit", "ordered"):
+                        allowed = ()
                 current["next_states"] = [state for state in allowed if state != "verified_complete" or user.role in ("manager", "admin")]
                 return current
         finally:
@@ -81,6 +92,7 @@ def build_router(require_permission, get_alert, audit):
         conn = get_connection()
         try:
             with conn.cursor() as cur:
+                cur.execute("SELECT pg_advisory_xact_lock(7823462)")
                 lock_cases(cur, user, [alert_id])
                 cur.execute("SELECT * FROM serving.mitigation_actions WHERE alert_id=%s FOR UPDATE", (alert_id,))
                 row = cur.fetchone()
@@ -94,6 +106,8 @@ def build_router(require_permission, get_alert, audit):
                             "verified_complete": ("observed_result",)}.get(body.state, ())
                 if any(not merged.get(k) for k in required):
                     raise HTTPException(422, "Missing required action details: " + ", ".join(required))
+                from supplypulse.streaming.network import transition
+                transition(cur, alert_id, body.state)
                 cur.execute("""UPDATE serving.mitigation_actions SET state=%(state)s,owner=%(owner)s,
                     due_date=%(due_date)s,workflow_reference=%(workflow_reference)s,observed_result=%(observed_result)s,
                     realized_savings=%(realized_savings)s,updated_at=now() WHERE alert_id=%(alert_id)s""", merged)

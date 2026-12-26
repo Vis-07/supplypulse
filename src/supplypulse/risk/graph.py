@@ -21,6 +21,10 @@ class SupplyGraph:
                      "r.as_of_date = (SELECT max(as_of_date) FROM serving.risk_scores_supplier)").set_index("supplier_id")
         self.comp = q("SELECT component_id, component_name, criticality, unit_cost FROM dwh.dim_component").set_index("component_id")
         self.sc = q("SELECT supplier_id, component_id, share_pct FROM dwh.supplier_components")
+        self.standby = q("""SELECT component_id,supplier_id,daily_units,lead_days
+            FROM dwh.factory_contracts WHERE standby AND qualified
+            AND (SELECT max(date) FROM dwh.fact_inventory_daily) BETWEEN valid_from AND valid_until-lead_days
+            """).set_index("component_id")
         self.dep = q("SELECT upstream_supplier_id, downstream_supplier_id, share FROM dwh.supplier_dependencies")
         self.usage = q("SELECT component_id, sum(avg_daily_usage) AS usage FROM dwh.fact_inventory_daily "
                        "WHERE date = (SELECT max(date) FROM dwh.fact_inventory_daily) GROUP BY 1").set_index("component_id").usage
@@ -52,7 +56,7 @@ class SupplyGraph:
         g = sole.assign(a=self.comp.criticality.reindex(sole.component_id).to_numpy() == "A").groupby("supplier_id").agg(
             sole_source_components=("component_id", "count"), critical_a_components=("a", "sum"))
         g["risk_score"] = [self.effective.get(s, 0) for s in g.index]
-        g["has_backup"] = self.sup.backup_supplier_id.reindex(g.index).notna().to_numpy()
+        g["has_backup"] = sole.component_id.isin(self.standby.index).groupby(sole.supplier_id).all()
         return g.sort_values(["critical_a_components", "risk_score"], ascending=False).head(top).reset_index()
 
     def blast_radius(self, sid: str) -> dict:
@@ -64,6 +68,7 @@ class SupplyGraph:
                              criticality=self.comp.criticality[r.component_id], n_sources=int(self.n_src[r.component_id]),
                              daily_value=round(float(self.usage.get(r.component_id, 0)) * cost * r.share_pct, 0)))
         comps = pd.DataFrame(rows)
+        standby = self.standby.loc[self.standby.index.isin(s.component_id)].reset_index().to_dict("records")
         down = [d for d in self.G.successors(sid) if self.G.nodes[d]["kind"] == "supplier"]
         return dict(
             supplier_id=sid, name=str(self.sup.supplier_name[sid]), tier=int(self.sup.tier[sid]),
@@ -72,7 +77,8 @@ class SupplyGraph:
             sole_source_components=int(comps.sole_source.sum()) if len(comps) else 0,
             critical_a_components=int((comps.criticality == "A").sum()) if len(comps) else 0,
             daily_value_at_risk=float(comps.daily_value.sum()) if len(comps) else 0.0,
-            downstream_suppliers=down, backup_supplier_id=self.sup.backup_supplier_id.get(sid),
+            downstream_suppliers=down, standby_agreements=standby,
+            backup_supplier_id=standby[0]["supplier_id"] if len(standby)==1 and len(comps)==1 else None,
             components=comps.sort_values("daily_value", ascending=False).head(30).to_dict("records") if len(comps) else [])
 
     def neighbourhood(self, sid: str) -> dict:

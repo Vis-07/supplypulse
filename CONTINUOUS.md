@@ -53,7 +53,7 @@ The temporary service token is shared by the API and the synthetic sales client.
 
 Stop on any failed command. Rebuild both groups after changing code. Run the migration after upgrading. Run the **last three commands only once** on the new database.
 
-For an existing continuous workspace, start PostgreSQL with `docker compose up -d --wait postgres`, rebuild both service groups below and apply the upgrade through `026_live_notifications`. Skip the restore and expansion scripts. Then follow **Start or resume**. The upgrade adds the database signals used by the dashboard and integration worker.
+For an existing continuous workspace, start PostgreSQL with `docker compose up -d --wait postgres`, rebuild both service groups below and apply the upgrade through `028_factory_network`. Skip the restore and expansion scripts. Then follow **Start or resume**. The upgrade checks sourcing fractions, corrects matching October sample receipts and adds [synthetic network agreements](MODES.md#synthetic-network-assumptions). Keep the packaged snapshot mounted for the online migration.
 
 ```powershell
 docker compose build api dashboard worker
