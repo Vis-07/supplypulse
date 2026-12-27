@@ -296,6 +296,34 @@ def scenario_receipt_coverage(coverage):
     return html.P([html.Strong("Receipt coverage. "), detail], id="scenario-receipt-coverage")
 
 
+def scenario_economics(result):
+    e = result.get("response_economics")
+    if not e:
+        return None
+    margin = e["modeled_margin_inr"]
+    avoided = e["shortage_value_avoided_inr"]
+    if margin is None:
+        verdict = "Enter the total extra cost and compare again to estimate the margin."
+    elif margin == 0:
+        verdict = "The response breaks even at the modeled component values."
+    elif margin > 0:
+        verdict = f"Modeled reduction exceeds spending by {inr(margin, 2)}."
+    else:
+        verdict = f"Modeled shortfall after spending is {inr(-margin, 2)}."
+    return html.Section([
+        html.H4("Response cost over 30 days"),
+        html.P("Against the disruption alone, expected shortage value "
+               + (f"falls by {inr(avoided, 2)}." if avoided > 0 else
+                  f"rises by {inr(-avoided, 2)}." if avoided < 0 else "stays the same.")),
+        html.P(f"Extra spending entered for this scope is {inr(e['response_cost_inr'], 2)}.")
+        if margin is not None else None,
+        html.Strong(verdict),
+        html.P("This estimate uses component costs. Actual savings depend on lost sales, downtime and execution costs."),
+        html.P("Some inbound records were omitted. Verify receipt dates and quantities before acting.")
+        if (result.get("receipt_coverage") or {}).get("omitted_records") else None,
+    ], className="planner-panel", id="scenario-economics")
+
+
 def scenario_table(result):
     rows = result["comparison"]
     columns = ("baseline", "disruption", "mitigation")

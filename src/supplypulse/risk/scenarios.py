@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import logging
 from dataclasses import dataclass, replace
+from decimal import ROUND_HALF_UP, Decimal
 
 import numpy as np
 import pandas as pd
@@ -316,8 +317,26 @@ def _stockpoints(sd: ScenarioData, p: Params) -> list[tuple[str, str]]:
     return [(c, w) for (c, w) in sd.inv.index if c in set(active_comps)]
 
 
+def response_economics(comparison, cost=None):
+    """Compare the same disruption with and without the response, over 30 days."""
+    def money(value):
+        return Decimal(str(value)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+
+    stressed, mitigated = comparison["disruption"], comparison["mitigation"]
+    avoided = money(stressed["shortage_value_inr_30d"]) - money(mitigated["shortage_value_inr_30d"])
+    units = stressed["expected_units_short_30d"] - mitigated["expected_units_short_30d"]
+    spend = None if cost is None else money(cost)
+    margin = None if spend is None else avoided - spend
+    return dict(
+        horizon_days=30, valuation="component_unit_cost",
+        expected_units_avoided=round(units, 3), shortage_value_avoided_inr=float(avoided),
+        response_cost_inr=None if spend is None else float(spend),
+        modeled_margin_inr=None if margin is None else float(margin),
+    )
+
+
 def run_scenario(p: Params, sd: ScenarioData | None = None, save: bool = False, user: str = "api", *,
-                 include_comparison: bool = False) -> dict:
+                 include_comparison: bool = False, response_cost_inr: float | None = None) -> dict:
     sd = sd or ScenarioData()
     base = Params(**{**p.__dict__, "delay_days": 0, "outage_days": 0, "demand_change_pct": 0, "expedite_days": 0,
                      "buffer_days": 0, "bridge_days": 0})
@@ -377,6 +396,9 @@ def run_scenario(p: Params, sd: ScenarioData | None = None, save: bool = False, 
                            for r in df.head(3).itertuples()})
     if include_comparison:
         res["comparison"] = comparison
+        res["response_economics"] = response_economics(comparison, response_cost_inr)
+        if response_cost_inr is not None:
+            res["params"] = dict(res["params"], response_cost_inr=response_cost_inr)
         res["as_of_date"] = str(sd.asof.date())
     res.pop("curves", None)
     if save:
@@ -466,7 +488,7 @@ def _save(p: Params, res: dict, user: str) -> None:
         with conn.cursor() as cur:
             cur.execute("INSERT INTO serving.scenario_runs (created_by, inputs, after_result, recommendation) "
                         "VALUES (%s, %s, %s, %s)",
-                        (user, json.dumps(p.__dict__), json.dumps(res, default=str), res["recommendation"]))
+                        (user, json.dumps(res["params"]), json.dumps(res, default=str), res["recommendation"]))
         conn.commit()
     finally:
         conn.close()

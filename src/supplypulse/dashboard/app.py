@@ -39,6 +39,7 @@ from supplypulse.dashboard.decision_view import (
     counterfactual_details,
     drivers_figure,
     order_evidence,
+    scenario_economics,
     scenario_receipt_coverage,
     scenario_table,
 )
@@ -941,7 +942,9 @@ def page_scenario(user_prof: dict):
                     number("Demand change (%)", "sc-dem", 0)], className="ops-scenario-fields")]),
                 html.Section([html.H3("Mitigation"), html.Div([
                     number("Expedite (days)", "sc-exp", 0), number("Bridging order (days of demand)", "sc-bridge", 0),
-                    number("Bridge lead time (days)", "sc-bl", 12), number("Extra buffer (days)", "sc-buf", 0)],
+                    number("Bridge lead time (days)", "sc-bl", 12), number("Extra buffer (days)", "sc-buf", 0),
+                    planning.field("Total extra cost (INR)", dcc.Input(id="sc-cost", type="number", min=0,
+                                                                     step=0.01, placeholder="Optional"))],
                          className="ops-scenario-fields")]),
             ], className="planner-assumptions"),
             html.Button("Compare scenarios", id="btn-sim", n_clicks=0, className="sp-btn sp-btn-primary"),
@@ -2187,6 +2190,7 @@ def execute_human_action(n, pend, note, refresh_cnt):
     Output("sc-bl", "value"),
     Output("sc-buf", "value"),
     Output("sc-wh", "value"),
+    Output("sc-cost", "value"),
     Input({"type": "scenario-preset", "key": ALL}, "n_clicks"),
     State("scenario-preset-params", "data"),
     prevent_initial_call=True,
@@ -2194,12 +2198,12 @@ def execute_human_action(n, pend, note, refresh_cnt):
 def load_scenario_preset(clicks, catalog):
     triggered = callback_context.triggered_id
     if not any(clicks or []) or not isinstance(triggered, dict) or triggered.get("key") not in (catalog or {}):
-        return (no_update,) * 13
+        return (no_update,) * 14
     p = catalog[triggered["key"]]
     return (p["scope"], p.get("supplier_id", no_update), p.get("region_filter", "ALL"), p.get("criticality_filter", ""),
             p.get("component_id"), p.get("delay_days", 0), p.get("outage_days", 0), p.get("demand_change_pct", 0),
             p.get("expedite_days", 0), p.get("bridge_days", 0), p.get("bridge_lead_days", 12), p.get("buffer_days", 0),
-            p.get("warehouse_id"))
+            p.get("warehouse_id"), None)
 
 
 @app.callback(
@@ -2218,6 +2222,7 @@ def load_scenario_preset(clicks, catalog):
     State("sc-bl", "value"),
     State("sc-buf", "value"),
     State("sc-wh", "value"),
+    State("sc-cost", "value"),
     running=[(Output("btn-sim", "disabled"), True, False),
              (Output("btn-sim", "children"), "Simulating…", "Compare scenarios")],
     prevent_initial_call=True,
@@ -2226,7 +2231,8 @@ def refresh_scenario(n, version, *values):
     return run_interactive_simulation(n, *values) if n else no_update
 
 
-def run_interactive_simulation(n, scope, sup, region, crit, comp, delay, out, dem, exp, bridge, bl, buf, warehouse=None):
+def run_interactive_simulation(n, scope, sup, region, crit, comp, delay, out, dem, exp, bridge, bl, buf,
+                               warehouse=None, cost=None):
     started = monotonic()
     for label, value, lower, upper in [
         ("Delay", delay, 0, 90), ("Outage", out, 0, 90), ("Demand change (%)", dem, -80, 300),
@@ -2253,6 +2259,10 @@ def run_interactive_simulation(n, scope, sup, region, crit, comp, delay, out, de
         buffer_days=buf or 0,
         n_sims=800,
     )
+    if cost is not None:
+        if not 0 <= cost <= 1e15:
+            return html.P("Enter a valid non-negative total response cost.", role="alert")
+        body["response_cost_inr"] = cost
     r = api("/v1/simulate", "post", json=body)
     if failed(r):
         return html.Div([err(r), html.P("Review the scope and inputs, then choose Compare scenarios to retry.")], role="alert")
@@ -2271,10 +2281,11 @@ def run_interactive_simulation(n, scope, sup, region, crit, comp, delay, out, de
         html.P(f'Data as of {r["as_of_date"]} · {count} stockpoint{"s" if count != 1 else ""} · {r["params"]["n_sims"]:,} iterations per stockpoint · '
                f'Seed {r["params"]["seed"]} · {monotonic() - started:.1f} seconds'),
         scenario_table(r),
+        scenario_economics(r),
         receipt_coverage,
         html.P("Baseline uses the current inbound plan. Disruption applies the stress inputs. Mitigation also applies the proposed response."),
         html.P("Each estimate is conditional on demand, arrival timing and available supply. Shortage value is expected units short "
-               "multiplied by component unit cost. Intervention spending is excluded."),
+               "multiplied by component unit cost. The table excludes response spending."),
     ], className="sp-card")
 
 

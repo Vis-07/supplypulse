@@ -489,6 +489,12 @@ class ScenarioRequest(BaseModel):
     user: str = "api"
 
 
+class ComparisonRequest(ScenarioRequest):
+    response_cost_inr: float | None = Field(
+        None, ge=0, le=1e15, allow_inf_nan=False, description="Incremental cost in INR for the entire response."
+    )
+
+
 class MCRequest(ScenarioRequest):
     component_id: str
     warehouse_id: str
@@ -1918,7 +1924,7 @@ def compare_scenarios_endpoint(req: CompareScenariosRequest, auth_user: UserCont
 
 @v1_router.post("/simulate")
 @v1_router.post("/scenarios/simulate", include_in_schema=False)
-def simulate(req: ScenarioRequest, auth_user: UserContext = Depends(require_permission("scenarios.run"))):
+def simulate(req: ComparisonRequest, auth_user: UserContext = Depends(require_permission("scenarios.run"))):
     from supplypulse.risk.scenarios import Params, run_scenario
     if req.scope == "supplier" and not req.supplier_id:
         raise HTTPException(422, "supplier_id is required for a supplier scenario")
@@ -1929,6 +1935,9 @@ def simulate(req: ScenarioRequest, auth_user: UserContext = Depends(require_perm
         d["region_filter"] = "ALL"
     save, user = d.pop("save"), d.pop("user")
     comparison = {"include_comparison": True} if d.pop("include_comparison", False) else {}
+    cost = d.pop("response_cost_inr", None)
+    if cost is not None:
+        comparison.update(include_comparison=True, response_cost_inr=cost)
     return safe(run_scenario(Params.from_dict(d), scenario_data(), save=save, user=auth_user.user or user, **comparison))
 
 
