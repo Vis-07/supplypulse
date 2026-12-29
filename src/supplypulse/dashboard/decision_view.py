@@ -35,7 +35,9 @@ def compare_actions(alert, can_approve):
         guidance.append(html.Details([
             html.Summary(f"Synthetic quotations ({len(catalog)}) · training prices only"),
             html.P("Cost equals the fixed fee plus the premium per unit moved. Only options that reduce "
-                   "a projected shortage and arrive in time can be proposed. Verify any overdue receipts first."),
+                   "a projected shortage and arrive in time can be proposed. Standby and transfer capacity is shared "
+                   "across warehouses. Approval holds units until the operating date changes. Choose Executing "
+                   "before then to queue a simulated dispatch."),
             grid(["Action", "Source", "Order", "Capacity", "Arrival", "Fixed fee", "Per unit", "Valid through"],
                  [[TITLES[q["action_type"]], q["source_id"], q["order_id"] or "New supply",
                    q["available_units"], str(q["revised_eta"]), f"₹{float(q['fixed_cost']):,.2f}",

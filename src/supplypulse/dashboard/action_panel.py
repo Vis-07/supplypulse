@@ -13,6 +13,12 @@ def action_panel(action, deliveries, can_edit, stockpoint=None):
     if action.get("realized_savings") is not None:
         fields.append(("Realized savings", inr(action["realized_savings"])))
     state = action.get("state") or "unavailable"
+    allocation = action.get("allocation")
+    if allocation:
+        fields.extend([("Synthetic allocation", allocation["state"].replace("_", " ")),
+                       ("Movement", f"{allocation['units']} units from {allocation['source_id']} to {allocation['destination']}"),
+                       ("Planned arrival", allocation["eta"]), ("Purchase order", allocation.get("order_id")),
+                       ("Received", allocation.get("received_on"))])
     receipts = deliveries.get("deliveries") or []
     return html.Details([
         html.Summary("Implementation tracking and alert notifications"),
@@ -22,6 +28,8 @@ def action_panel(action, deliveries, can_edit, stockpoint=None):
         ]),
         html.P("A manager must approve an action before implementation can be assigned.") if state == "proposed" else None,
         html.Dl([html.Div([html.Dt(label), html.Dd(value)]) for label, value in fields if value is not None]),
+        html.P("Choose Executing before the operating date changes to queue the simulated movement. "
+               "The factory checks capacity again at the next day’s dispatch.") if allocation and allocation["state"]=="held" else None,
         html.H4("Alert notification delivery"),
         html.P("These messages track notifications only. Goods received are recorded in Inventory & Demand."),
         html.P("Sending is disabled in this workspace. Pending notifications have not been sent.")

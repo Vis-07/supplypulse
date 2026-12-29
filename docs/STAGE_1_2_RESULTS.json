@@ -1,0 +1,315 @@
+{
+  "scope": "Synthetic operations. Original workspaces checked read-only. Workflow exercises used disposable database copies.",
+  "originals": {
+    "history": {
+      "operating_day": "2026-10-31",
+      "revision": "028_factory_network",
+      "stockpoints": 64,
+      "missing_or_invalid_scores": 0,
+      "invalid_share_totals": 0,
+      "duplicated_events": 0,
+      "orphan_shipments": 0,
+      "mismatched_orders": 0,
+      "receipt_qty_missing": 0,
+      "stock_days": 13676,
+      "unmatched_demand": 0,
+      "balance_errors": 0,
+      "activated_routes": 0,
+      "factory_days": 0,
+      "standby_contracts": 36,
+      "inferred_receipts": 182,
+      "current_valve_value": 1000.0
+    },
+    "live": {
+      "operating_day": "2026-12-16",
+      "revision": "028_factory_network",
+      "stockpoints": 64,
+      "missing_or_invalid_scores": 0,
+      "invalid_share_totals": 0,
+      "duplicated_events": 0,
+      "orphan_shipments": 0,
+      "mismatched_orders": 0,
+      "receipt_qty_missing": 0,
+      "stock_days": 16620,
+      "unmatched_demand": 0,
+      "balance_errors": 0,
+      "activated_routes": 0,
+      "factory_days": 46,
+      "standby_contracts": 36,
+      "inferred_receipts": 182,
+      "current_valve_value": 1000.0
+    },
+    "connected": {
+      "operating_day": "2027-09-28",
+      "revision": "028_factory_network",
+      "stockpoints": 64,
+      "missing_or_invalid_scores": 0,
+      "invalid_share_totals": 0,
+      "duplicated_events": 0,
+      "orphan_shipments": 0,
+      "mismatched_orders": 0,
+      "receipt_qty_missing": 0,
+      "stock_days": 34924,
+      "unmatched_demand": 0,
+      "balance_errors": 0,
+      "activated_routes": 0,
+      "factory_days": 332,
+      "standby_contracts": 36,
+      "inferred_receipts": 182,
+      "current_valve_value": 1000.0
+    },
+    "seed_v1": {
+      "operating_day": "2026-10-31",
+      "revision": "028_factory_network",
+      "stockpoints": 64,
+      "missing_or_invalid_scores": 0,
+      "invalid_share_totals": 0,
+      "duplicated_events": 0,
+      "orphan_shipments": 0,
+      "mismatched_orders": 0,
+      "receipt_qty_missing": 0,
+      "stock_days": 13676,
+      "unmatched_demand": 0,
+      "balance_errors": 0,
+      "activated_routes": 0,
+      "factory_days": 0,
+      "standby_contracts": 36,
+      "inferred_receipts": 182,
+      "current_valve_value": 1000.0
+    }
+  },
+  "modes_before_calendar_check": [
+    {
+      "mode": "real",
+      "orders_in_window": 163,
+      "stockpoints_scored": 64,
+      "stockpoints_total": 64,
+      "as_of_date": "2026-12-16",
+      "otif_30d_pct": 71.2,
+      "fill_rate_30d_pct": 100.0,
+      "high_risk_stockpoints": 11,
+      "stockpoints_below_safety_stock": 22
+    },
+    {
+      "mode": "history",
+      "orders_in_window": 85,
+      "stockpoints_scored": 64,
+      "stockpoints_total": 64,
+      "as_of_date": "2026-10-31",
+      "otif_30d_pct": 65.9,
+      "fill_rate_30d_pct": 98.2,
+      "high_risk_stockpoints": 12,
+      "stockpoints_below_safety_stock": 12
+    },
+    {
+      "mode": "simulation",
+      "orders_in_window": 95,
+      "stockpoints_scored": 74,
+      "stockpoints_total": 74,
+      "as_of_date": "2026-11-05",
+      "otif_30d_pct": 66.3,
+      "fill_rate_30d_pct": 98.5,
+      "high_risk_stockpoints": 10,
+      "stockpoints_below_safety_stock": 13
+    }
+  ],
+  "browser": {
+    "admin": {
+      "pages": [
+        "Overview",
+        "Alerts & Actions",
+        "Inventory & Demand",
+        "Shipments",
+        "Suppliers",
+        "Warehouse imports",
+        "Orders",
+        "Scenario Lab",
+        "Executive Scorecard",
+        "Data Health",
+        "Model Validation",
+        "Audit History",
+        "Users and Access"
+      ],
+      "simulationRetry": true,
+      "exported": [
+        "supplier_risk",
+        "alert_backlog",
+        "stockpoint_inventory"
+      ],
+      "pipeline": "Summary job succeeded for the admin role"
+    },
+    "manager": {
+      "pages": [
+        "Overview",
+        "Alerts & Actions",
+        "Inventory & Demand",
+        "Shipments",
+        "Suppliers",
+        "Orders",
+        "Scenario Lab",
+        "Executive Scorecard",
+        "Data Health",
+        "Model Validation",
+        "Audit History"
+      ],
+      "simulationRetry": true,
+      "exported": [
+        "supplier_risk",
+        "alert_backlog",
+        "stockpoint_inventory"
+      ]
+    },
+    "planner": {
+      "pages": [
+        "Overview",
+        "Alerts & Actions",
+        "Inventory & Demand",
+        "Shipments",
+        "Suppliers",
+        "Warehouse imports",
+        "Orders",
+        "Scenario Lab",
+        "Executive Scorecard",
+        "Data Health",
+        "Model Validation"
+      ],
+      "simulationRetry": true,
+      "exported": [
+        "supplier_risk",
+        "alert_backlog",
+        "stockpoint_inventory"
+      ]
+    },
+    "viewer": {
+      "pages": [
+        "Overview",
+        "Alerts & Actions",
+        "Inventory & Demand",
+        "Shipments",
+        "Suppliers",
+        "Orders",
+        "Executive Scorecard",
+        "Data Health",
+        "Model Validation"
+      ]
+    }
+  },
+  "warehouse_browser_checks": 36,
+  "suite": {
+    "name": "pytest",
+    "errors": "0",
+    "failures": "0",
+    "skipped": "0",
+    "tests": "505",
+    "time": "126.499",
+    "timestamp": "2026-12-25T00:27:14.939268+05:30"
+  },
+  "rehearsal": {
+    "operating_day": "2026-11-05",
+    "revision": "028_factory_network",
+    "stockpoints": 74,
+    "missing_or_invalid_scores": 0,
+    "invalid_share_totals": 0,
+    "duplicated_events": 0,
+    "orphan_shipments": 0,
+    "mismatched_orders": 0,
+    "receipt_qty_missing": 0,
+    "stock_days": 14041,
+    "unmatched_demand": 0,
+    "balance_errors": 0,
+    "activated_routes": 10,
+    "factory_days": 5,
+    "standby_contracts": 36,
+    "inferred_receipts": 182,
+    "current_valve_value": 1000.0
+  },
+  "calendar_copy": {
+    "operating_day": "2026-12-17",
+    "revision": "028_factory_network",
+    "stockpoints": 67,
+    "missing_or_invalid_scores": 0,
+    "invalid_share_totals": 0,
+    "duplicated_events": 0,
+    "orphan_shipments": 0,
+    "mismatched_orders": 0,
+    "receipt_qty_missing": 0,
+    "stock_days": 16687,
+    "unmatched_demand": 0,
+    "balance_errors": 0,
+    "activated_routes": 3,
+    "factory_days": 47,
+    "standby_contracts": 36,
+    "inferred_receipts": 182,
+    "current_valve_value": 1000.0
+  },
+  "events": [
+    {
+      "day": "2026-11-01",
+      "points": 72,
+      "processing_status": "processed"
+    },
+    {
+      "day": "2026-11-02",
+      "points": 73,
+      "processing_status": "processed"
+    },
+    {
+      "day": "2026-11-03",
+      "points": 73,
+      "processing_status": "processed"
+    },
+    {
+      "day": "2026-11-04",
+      "points": 73,
+      "processing_status": "processed"
+    },
+    {
+      "day": "2026-11-05",
+      "points": 74,
+      "processing_status": "processed"
+    }
+  ],
+  "verified_order": [
+    {
+      "alert_id": 1398,
+      "units": 66,
+      "state": "received",
+      "action_state": "verified_complete",
+      "source_id": "S040",
+      "destination": "W01",
+      "eta": "2026-11-05",
+      "received_on": "2026-11-05",
+      "order_id": "RES-1398",
+      "qty_ordered": 66,
+      "qty_received": 66,
+      "shipment_id": "SH-RES-1398",
+      "lot_qty": 66
+    }
+  ],
+  "sales": [
+    {
+      "filename": "sales-2026-11-01",
+      "status": "imported"
+    },
+    {
+      "filename": "sales-2026-11-02",
+      "status": "imported"
+    },
+    {
+      "filename": "sales-2026-11-03",
+      "status": "imported"
+    },
+    {
+      "filename": "sales-2026-11-04",
+      "status": "imported"
+    },
+    {
+      "filename": "sales-2026-11-05",
+      "status": "imported"
+    },
+    {
+      "filename": "verify28-demand",
+      "status": "imported"
+    }
+  ]
+}

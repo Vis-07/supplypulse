@@ -437,6 +437,8 @@ def execute(c, d, key, p):
                 return None
             lead = max(2, int(r.contract_lead_time_days or 14))
             qty = movement(r.on_hand, 0, 0, r.on_order, r.reorder_point, r.safety_stock, r.avg_daily_usage, lead)["ordered"]
+            from supplypulse.streaming.network import capacity
+            qty = capacity(c, d, r.component_id, r.supplier_id, qty)
             if not qty:
                 return None
             params = dict(

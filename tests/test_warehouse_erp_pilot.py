@@ -43,6 +43,11 @@ def test_scheduled_erp_reconciles_and_preserves_shadow_review_on_replay(tmp_path
     try:
         assert import_master_file(master) == import_master_file(master) == {
             "dim_warehouse": 1, "dim_component": 1, "supplier_components": 1}
+        invalid = json.loads(master.read_text())
+        invalid["sourcing"][0]["share_pct"] = 90
+        master.write_text(json.dumps(invalid))
+        with pytest.raises(ValueError, match="must total 100%"):
+            import_master_file(master)
         with eng.connect() as conn:
             assert conn.execute(text("SELECT share_pct FROM dwh.supplier_components WHERE component_id=:cid"),
                                 {"cid": cid}).scalar_one() == 1.0

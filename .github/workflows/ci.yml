@@ -38,7 +38,7 @@ jobs:
       - name: Install System Dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y libpq-dev
+          sudo apt-get install -y libpq-dev libjpeg-dev zlib1g-dev
 
       - name: Install Python Dependencies
         run: |
@@ -46,6 +46,7 @@ jobs:
           pip install -r requirements-linux-py311.lock
           pip install --no-deps -e .
           pip install pytest==8.4.2 pytest-cov==7.1.0 ruff httpx
+          python scripts/verify_pillow_source.py --installed
 
       - name: Code Quality & Linting (Ruff)
         run: |
@@ -124,6 +125,8 @@ jobs:
         run: pip install pip-audit==2.10.1 cyclonedx-bom==8.0.1 detect-secrets==1.5.0
       - name: Offline secret scan
         run: python scripts/check_secrets.py
+      - name: Verify Pillow source and audit upstream revision
+        run: python scripts/verify_pillow_source.py
       - name: Audit pinned Linux dependencies
         run: python -m pip_audit -r requirements-linux-py311.lock --no-deps --disable-pip --format json --output dependency-audit.json
       - name: Generate dependency SBOM
@@ -135,4 +138,5 @@ jobs:
           name: linux-dependency-evidence
           path: |
             dependency-audit.json
+            pillow-source-audit.json
             linux-sbom.json

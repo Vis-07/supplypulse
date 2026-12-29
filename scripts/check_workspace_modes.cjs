@@ -15,13 +15,13 @@ await p.goto(base+'/login'); await p.fill('#login-username',email);await p.fill(
 await p.locator('#mode-status').filter({hasText:status.day}).waitFor();
 await p.waitForSelector('#overview-warehouse');
 if(role!=='admin')await assert.rejects(api('streaming/workspace/speed?epoch='+status.epoch,t,{}),/403/);
-const data=await api('overview',t);assert.equal(data.stockpoints_scored,64);assert.equal(data.suppliers_scored,61);assert.equal(data.warehouses.length,9);
+const data=await api('overview',t);assert.equal(data.stockpoints_scored,data.stockpoints_total);assert.ok(data.stockpoints_total>=64);assert.equal(data.suppliers_scored,61);assert.equal(data.warehouses.length,9);
 let total=0;
 for(const w of data.warehouses){
 let id=w.warehouse_id;let o=await api('overview?warehouse_id='+id,t);assert.equal(o.as_of_date,status.day);assert.equal(o.warehouse_id,id);assert.equal(o.stockpoints_scored,o.stockpoints_total);assert.ok(o.stockpoints_scored>0);total+=o.stockpoints_scored;
 await p.selectOption('#overview-warehouse',id);await p.click('.ov-apply');await p.waitForURL('**/*warehouse_id='+id+'*');await p.waitForSelector('.ov-queue');assert.equal(await p.inputValue('#overview-warehouse'),id);assert.match(await p.innerText('#overview-metrics'),new RegExp(o.stockpoints_scored+' of '+o.stockpoints_total+' stockpoints'));console.log(role,id,'OK')
 }
-assert.equal(total,64);
+assert.equal(total,data.stockpoints_total);
 let links=await p.locator('.desktop-nav a').evaluateAll(es=>es.map(e=>[e.innerText,e.pathname]));assert.equal(links.length,{admin:13,manager:11,planner:11,viewer:9}[role]);
 for(let [name,path] of links){await p.locator('.desktop-nav a[href="'+path+'"]').first().click();await p.waitForFunction(n=>document.querySelector('.sp-breadcrumb strong')?.textContent===n,name);await p.waitForFunction(()=>document.querySelector('main')?.innerText.trim().length>15);let body=await p.innerText('main');assert.doesNotMatch(body,/403 Forbidden|API not reachable|Internal Server Error/i);if(path==='/app/health')assert.equal(await p.locator('#mode-switch').count(),Number(role==='admin'));console.log(role,name)}
 }catch(e){console.log(role,p.url(),(await p.innerText('body')).slice(0,850));throw e}

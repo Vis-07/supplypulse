@@ -60,6 +60,9 @@ def import_master_file(path: Path):
     if not any(rows for _, _, rows in groups):
         raise ValueError("The file contains no warehouse, component or sourcing records")
     with get_engine().begin() as conn:
+        if records.sourcing:
+            # Serialize changes so concurrent additions cannot both pass the total check.
+            conn.execute(text("LOCK TABLE dwh.supplier_components IN SHARE ROW EXCLUSIVE MODE"))
         for table, keys, rows in groups:
             if not rows:
                 continue
@@ -72,6 +75,15 @@ def import_master_file(path: Path):
             updates = ", ".join(f"{col}=EXCLUDED.{col}" for col in columns if col not in keys)
             conn.execute(text(f"INSERT INTO dwh.{table} ({', '.join(columns)}) VALUES ({values}) "
                               f"ON CONFLICT ({', '.join(keys)}) DO UPDATE SET {updates}"), payload)
+        if records.sourcing:
+            invalid = conn.scalar(text("""
+                SELECT component_id FROM dwh.supplier_components
+                WHERE component_id = ANY(:ids) GROUP BY component_id
+                HAVING abs(sum(share_pct) - 1) > 0.000001 OR count(share_pct) <> count(*)
+                ORDER BY component_id LIMIT 1
+            """), {"ids": sorted({row.component_id for row in records.sourcing})})
+            if invalid is not None:
+                raise ValueError(f"Sourcing shares for {invalid} must total 100%")
     return {table: len(rows) for table, _, rows in groups}
 
 

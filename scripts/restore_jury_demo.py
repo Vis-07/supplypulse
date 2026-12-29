@@ -9,6 +9,7 @@ from pathlib import Path
 from sqlalchemy import text
 
 from supplypulse.config import get_settings
+from supplypulse.data_gen.sample_integrity import repair_sample
 from supplypulse.data_gen.sample_receipts import restore_receipts
 from supplypulse.db import get_engine
 from supplypulse.risk.planning_context import component_context
@@ -98,7 +99,6 @@ def restore(repair_only=False):
         if not cur.fetchone():
             raise ValueError("Jury case is missing")
         row_count = sum(map(len, snapshot["tables"].values()))
-        fill_planning_details(conn, snapshot)
         cur.execute(
             """INSERT INTO dwh.erp_ingestion_registry
                (file_name,file_checksum,entity_type,source_system,batch_id,row_count,valid_count,rejected_count,status)
@@ -106,6 +106,8 @@ def restore(repair_only=False):
             (SNAPSHOT.name, hashlib.sha256(SNAPSHOT.read_bytes()).hexdigest(), snapshot["as_of"], row_count, row_count),
         )
         restored = restore_receipts(cur)
+        repair_sample(cur)
+        fill_planning_details(conn, snapshot)
     print(f"Loaded {row_count:,} sample rows and {restored} historical receipts.")
 
 

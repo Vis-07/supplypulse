@@ -39,7 +39,7 @@ def simulate(suppliers):
         cid = "CX" + s.supplier_id[1:]
         components.append(dict(component_id=cid, component_name=f"{s.category} part {cid}", category=s.category,
                                criticality=str(rng.choice(list("ABC"))), unit_cost=int(rng.integers(80, 3201))))
-        links.append(dict(component_id=cid, supplier_id=s.supplier_id, is_primary=True, share_pct=100,
+        links.append(dict(component_id=cid, supplier_id=s.supplier_id, is_primary=True, share_pct=1.0,
                           contract_lead_time_days=int(rng.integers(10, 27))))
         assignments[cid] = [wh.warehouse_id.iloc[n % len(wh)]]
     components, links = pd.DataFrame(components), pd.DataFrame(links)
@@ -133,7 +133,7 @@ def expand(conn):
         ORDER BY supplier_id"""), conn)
     if len(suppliers) != 53:
         raise ValueError("Expected the 53 unlinked suppliers in the original snapshot.")
-    if hashlib.sha256(ARCHIVE.read_bytes()).hexdigest() != "74922b2f7ab0dafe1ad450293aacc64d79dda242a05b5c192faa3f530bcb7fd2":
+    if hashlib.sha256(ARCHIVE.read_bytes()).hexdigest() != "df8b7bc8caa81e3958e4abf13f4e7880057693c9c2ba9ffb85b74c0ef41b08ca":
         raise ValueError("Expanded portfolio archive checksum mismatch.")
     with zipfile.ZipFile(ARCHIVE) as archive, conn.connection.cursor() as cur:
         for table in ("dim_component", "supplier_components", "fact_orders", "fact_shipments",
@@ -145,6 +145,7 @@ def expand(conn):
                 if next(csv.reader([stream.readline()])) != columns:
                     raise ValueError(f"Unexpected column names in {table}.csv")
                 cur.copy_expert(f"COPY dwh.{table} ({','.join(columns)}) FROM STDIN WITH CSV", stream)
+    conn.execute(text("SELECT dwh.seed_factory_network()"))
     components = conn.execute(text("SELECT DISTINCT component_id FROM dwh.fact_orders WHERE batch_id=:batch"),
                               {"batch": BATCH}).scalars()
     alerts = score(conn, set(suppliers.supplier_id), set(components))

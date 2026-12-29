@@ -9,6 +9,7 @@ from airflow.operators.bash import BashOperator
 for job, schedule in {
     "calendar": "*/5 * * * *",
     "quality": "10 * * * *",
+    "recovery": "2-57/5 * * * *",
     "weather": "15 */3 * * *",
     "maritime": "20 5 * * *",
     "news": "25 */6 * * *",
@@ -29,7 +30,8 @@ for job, schedule in {
     ) as dag:
         BashOperator(
             task_id=job,
-            retries=1,
+            retries=0 if job == "recovery" else 1,
+            execution_timeout=timedelta(minutes=8) if job in {"news", "weather", "economic", "maritime"} else None,
             retry_delay=timedelta(minutes=2),
             bash_command='"$SUPPLYPULSE_PYTHON" -m supplypulse.streaming.scheduled ' + job,
         )

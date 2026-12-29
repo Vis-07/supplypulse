@@ -8,6 +8,7 @@ import random
 from collections import Counter
 from datetime import datetime, time, timedelta, timezone
 from pathlib import Path
+from types import SimpleNamespace
 
 import pandas as pd
 from sqlalchemy import text
@@ -160,6 +161,18 @@ def _dispatch(conn, day, stamp, order_id=None):
         .all()
     )
     if ships:
+        # Split large standard factory consignments across two dated lots.
+        conn.execute(text("""WITH first_lot AS (
+            UPDATE dwh.fact_shipments s SET qty_shipped=(s.qty_shipped*3)/4
+            FROM dwh.fact_orders o WHERE o.order_id=s.order_id AND o.order_id=ANY(:ids)
+              AND s.shipment_id='SH-'||o.order_id AND o.source='factory_simulation'
+              AND o.order_id LIKE 'SIM-%' AND o.qty_received=0 AND s.qty_shipped>=250
+            RETURNING s.*,o.qty_ordered AS total
+        ) INSERT INTO dwh.fact_shipments(shipment_id,order_id,ship_date,promised_arrival,status,
+            qty_shipped,source,source_updated_at,carrier_id,mode,origin_port,destination_port,route_chokepoints)
+            SELECT shipment_id||'-B',order_id,ship_date,promised_arrival+2,status,total-qty_shipped,
+                source,source_updated_at,carrier_id,mode,origin_port,destination_port,route_chokepoints FROM first_lot
+        """), dict(ids=ships))
         _archive_originals(conn, ships, stamp)
         conn.execute(
             text("""UPDATE dwh.fact_orders SET status='in_transit',state_date=:day,source_updated_at=:stamp
@@ -169,7 +182,9 @@ def _dispatch(conn, day, stamp, order_id=None):
     return ships
 
 
-def _balances(conn, day, stamp, seed, received):
+def _balances(conn, day, stamp, seed, received, transfers=None):
+    from supplypulse.streaming.network import capacity, open_routes
+
     plan = outstanding_receipts(conn, day)
     if plan.outstanding_qty.isna().any():
         raise ValueError("Reconcile unsized lots before advancing the simulation")
@@ -185,8 +200,16 @@ def _balances(conn, day, stamp, seed, received):
         .mappings()
         .all()
     )
+    if transfers is None:
+        transfers = Counter()
+    points = [dict(x) for x in points]
+    open_routes(conn, day, points, transfers)
+    transit = {(r.component_id, r.destination): r.qty for r in conn.execute(text(
+        "SELECT component_id,destination,sum(units) qty FROM dwh.factory_allocations "
+        "WHERE state='in_transit' GROUP BY 1,2"))}
     rows = []
     for point in points:
+        point = SimpleNamespace(**point)
         part, wh = point.component_id, point.warehouse_id
         if not point.supplier_id or point.avg_daily_usage <= 0:
             raise ValueError(f"Missing primary supplier or usage for {part} at {wh}")
@@ -194,16 +217,22 @@ def _balances(conn, day, stamp, seed, received):
         demand = round(point.avg_daily_usage * rng.uniform(0.65, 1.35) * (1.8 if rng.random() < 0.06 else 1))
         lead = max(2, int(point.contract_lead_time_days or 14))
         change = movement(
-            point.on_hand,
+            point.on_hand + transfers[part, wh],
             received[part, wh],
             demand,
-            int(inbound.get((part, wh), 0)),
+            int(inbound.get((part, wh), 0)) + transit.get((part, wh), 0),
             point.reorder_point,
             point.safety_stock,
             point.avg_daily_usage,
             lead,
         )
-        order_id = f"SIM-{day:%Y%m%d}-{part}-{wh}" if change["ordered"] else None
+        change["opening"] = point.on_hand
+        change["transfer_net"] = transfers[part, wh]
+        ordered = capacity(conn, day, part, point.supplier_id, change["ordered"])
+        change["deferred"] = change["ordered"] - ordered
+        change["on_order"] -= change["deferred"]
+        change["ordered"] = ordered
+        order_id = f"SIM-{day:%Y%m%d}-{part}-{wh}" if ordered else None
         rows.append(dict(component_id=part, warehouse_id=wh, order_id=order_id, supplier_id=point.supplier_id, **change))
         params = dict(
             rows[-1],
@@ -234,7 +263,8 @@ def _balances(conn, day, stamp, seed, received):
             VALUES (:day,:warehouse_id,:component_id,:demand,false,'factory_simulation')"""),
             params,
         )
-    if not rows or sum(r["received"] for r in rows) != sum(received.values()):
+    if (not rows or sum(r["received"] for r in rows) != sum(received.values())
+            or sum(r["transfer_net"] for r in rows) != sum(transfers.values())):
         raise ValueError("Incomplete warehouse coverage")
     return rows
 
@@ -362,7 +392,15 @@ def advance(conn, prior, seed, model, run_id):
     dispatched = _dispatch(conn, day, stamp)
     _record_plans(conn, stamp)
     stamp += timedelta(microseconds=1)
-    rows = _balances(conn, day, stamp, seed, received)
+    from supplypulse.streaming.network import dispatch
+
+    transfers = dispatch(conn, day, stamp)
+    standby = conn.execute(text("SELECT order_id FROM dwh.factory_allocations "
+                                "WHERE dispatched_on=:day AND state='ordered'"), dict(day=day)).scalars().all()
+    dispatched.extend(standby)
+    _record_plans(conn, stamp)
+    stamp += timedelta(microseconds=1)
+    rows = _balances(conn, day, stamp, seed, received, transfers)
     _record_plans(conn, stamp)
     from supplypulse.streaming.erp import active
 
@@ -375,7 +413,8 @@ def advance(conn, prior, seed, model, run_id):
         raise ValueError("Incomplete stockpoint scores")
     totals = {
         k: sum(r[k] for r in rows)
-        for k in ("opening", "received", "demand", "consumed", "shortage", "closing", "ordered", "on_order")
+        for k in ("opening", "received", "transfer_net", "demand", "consumed", "shortage", "closing", "ordered",
+                  "deferred", "on_order")
     }
     return dict(
         snapshot=str(day),
@@ -385,6 +424,6 @@ def advance(conn, prior, seed, model, run_id):
         rows=rows,
         dispatched=dispatched,
         receipts=receipts,
-        orders=sum(bool(r["order_id"]) for r in rows),
+        orders=sum(bool(r["order_id"]) for r in rows) + len(standby),
         scores=results,
     )

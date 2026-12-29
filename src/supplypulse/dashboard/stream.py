@@ -31,7 +31,7 @@ def factory_activity(data):
     for event in data["recent"]:
         detail = event["details"]
         if not detail:
-            items.append(html.Tr(html.Td(f"Day failed · {event['error_message']}. Check the consumer logs.", colSpan=10)))
+            items.append(html.Tr(html.Td(f"Day failed · {event['error_message']}. Check the consumer logs.", colSpan=12)))
             continue
         latest = latest or detail
         totals = detail["totals"]
@@ -43,6 +43,8 @@ def factory_activity(data):
                         detail["snapshot"],
                         totals["opening"],
                         totals["received"],
+                        totals.get("transfer_net", 0),
+                        totals.get("deferred", 0),
                         totals["demand"],
                         totals["consumed"],
                         totals["shortage"],
@@ -57,7 +59,8 @@ def factory_activity(data):
     output = [
         html.H4(f"Simulated factory · {data['business_date']}"),
         html.P(
-            "Each event advances one day. Opening stock plus deliveries minus units used gives closing stock. "
+            "Opening stock plus receipts and net transfers, less units used, gives closing stock. "
+            "Deferred units exceed today's supplier capacity and are reconsidered at the next replenishment. "
             "These balances are recorded before subsequent sales and manual adjustments. "
             "Open a stockpoint to see its current inventory. Pause before making manual changes."
         ),
@@ -76,6 +79,8 @@ def factory_activity(data):
                                     "Day",
                                     "Opening",
                                     "Received",
+                                    "Net transfer",
+                                    "Deferred units",
                                     "Demand",
                                     "Used",
                                     "Short",
@@ -109,10 +114,12 @@ def factory_activity(data):
             html.Tr(
                 [html.Td(link)]
                 + [
-                    html.Td(point[k])
+                    html.Td(point.get(k, 0))
                     for k in (
                         "opening",
                         "received",
+                        "transfer_net",
+                        "deferred",
                         "consumed",
                         "shortage",
                         "closing",
@@ -137,6 +144,8 @@ def factory_activity(data):
                                             "Stockpoint",
                                             "Opening",
                                             "Received",
+                                            "Net transfer",
+                                            "Deferred units",
                                             "Used",
                                             "Short",
                                             "Closing",

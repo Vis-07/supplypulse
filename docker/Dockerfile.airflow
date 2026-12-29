@@ -2,6 +2,9 @@
 # Apache Airflow 2.8.1's SQLAlchemy 1.4 dependency constraints stay untouched.
 FROM apache/airflow:2.8.1-python3.11
 
+USER root
+RUN apt-get update && apt-get install -y --no-install-recommends build-essential libjpeg-dev zlib1g-dev && rm -rf /var/lib/apt/lists/*
+
 USER airflow
 
 WORKDIR /opt/airflow/app

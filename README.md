@@ -54,7 +54,7 @@ The [architecture guide](docs/ARCHITECTURE.md) describes the application layers.
 2. **Claim the case.** In **Alerts & Actions**, select an unassigned case and choose **Take ownership**. Find it again with **Status → My cases**. Other planners can inspect the case. The assigned planner makes case edits.
 3. **Compare actions.** Check stock, expected deliveries and the projected shortage over 14 days. A high-risk part can show ₹0 planned loss when scheduled deliveries cover demand. The seven-day delay example shows what could happen if those deliveries slip.
 4. **Propose a response.** In Real-time and Simulation, the synthetic factory generates [practice quotes](MODES.md#synthetic-quotations-in-alerts--actions) for air freight, backup supply and warehouse transfers. Paid options require valid inputs and must arrive in time to reduce the shortage. If the plan already covers demand, monitor receipts. Historical mode and ERP pilot warehouses do not generate practice quotes.
-5. **Review and deliver.** A manager or admin reviews the proposal. After approval, track implementation separately. Record the actual quantity received in **Inventory & Demand**. Approval alone leaves stock unchanged.
+5. **Review and deliver.** A manager or admin reviews the proposal. Approval holds shared standby or transfer capacity for the current operating day. Assign the action and choose **Executing** to queue a simulated dispatch. Check the movement status in **Implementation tracking** before verifying completion. The factory posts simulated arrivals, so avoid entering them again. [Network rules and assumptions](MODES.md#synthetic-network-assumptions)
 6. **Check the result.** Reopen the case to compare current figures with the original evidence. Use the **Updates** bell to follow changes. Resolving an alert records a workflow decision. The stockpoint can still count toward exposure while its current score remains high or critical.
 
 ![SupplyPulse planner overview showing six open alerts and the pressure control valve as the first priority](docs/overview.png)
@@ -292,6 +292,12 @@ Both use promised duration. The application splits warehouse rows chronologicall
 [![SupplyPulse CI](https://github.com/Vis-07/supplypulse/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Vis-07/supplypulse/actions/workflows/ci.yml)
 
 Open the badge to inspect the latest GitHub Actions runs. The [CI workflow](.github/workflows/ci.yml) runs lint checks, prepares PostgreSQL, runs tests with coverage and audits dependencies. The dated report below describes an earlier revision.
+
+### Temporary Pillow source build
+
+The [upstream fix for CVE-2026-137940](https://github.com/python-pillow/Pillow/pull/10641) is pinned by commit and archive hash while a patched stable wheel is unavailable. New installs compile Pillow. The Linux images install the compiler, JPEG and zlib headers. Native builds need the [Pillow build prerequisites](https://pillow.readthedocs.io/en/stable/installation/building-from-source.html). On Windows, use the Linux containers if a native compiler and libraries are unavailable. Rebuild existing environments to pick up the fix.
+
+The release audit still checks the pinned PyPI packages. Because pip-audit skips direct URLs, CI separately verifies the archive and patched source, checks the upstream revision with OSV, reviews advisories against the last stable baseline, and verifies the installed build. Once a fixed stable release is available, replace the direct references in both manifests with the reviewed release, retire the temporary source checks and rerun CI.
 
 For a focused check, activate a Python 3.11 virtual environment in the project root and run these commands.
 

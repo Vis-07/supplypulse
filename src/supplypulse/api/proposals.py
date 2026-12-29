@@ -128,6 +128,8 @@ def build_router(permission, get_alert, audit):
             if body.decision == "approved":
                 if status == "resolved" or option not in (priced_alert(get_alert(aid)).get("prescriptive_action_options") or []):
                     raise HTTPException(409, "Alert resolved or estimate changed. Reject the outdated proposal.")
+                from supplypulse.streaming.network import reserve
+                reserve(cur, aid, option)
             cur.execute("""UPDATE serving.mitigation_proposals SET decision=%s,decided_by=%s,
                         decided_at=now(),decision_note=%s WHERE alert_id=%s AND revision=%s""",
                         (body.decision, user.user, body.note.strip(), aid, body.revision))

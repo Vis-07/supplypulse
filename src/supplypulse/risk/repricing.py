@@ -42,8 +42,8 @@ def priced_alert(alert):
         from supplypulse.streaming.quotes import enabled
         if enabled():
             catalog = c.execute(text("""SELECT quote_id,action_type,source_id,available_units,revised_eta,
-                valid_until,fixed_cost,unit_premium,order_id,shipment_id FROM dwh.intervention_quotes
-                WHERE component_id=:cid AND warehouse_id=:wid AND left(quote_id,5)='SIMQ-'
+                valid_until,fixed_cost,unit_premium,order_id,shipment_id FROM dwh.available_interventions
+                WHERE component_id=:cid AND warehouse_id=:wid AND left(quote_id,5)='SIMQ-' AND available_units>0
                 AND quoted_on=(SELECT max(date) FROM dwh.fact_inventory_daily)
                 ORDER BY action_type, quote_id"""), dict(cid=alert["entity_id"], wid=alert["warehouse_id"]))
             alert = dict(alert, synthetic_quotes=[dict(r) for r in catalog.mappings()])

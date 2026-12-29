@@ -1,0 +1,477 @@
+{
+  "check": {
+    "checked_ist": "2026-12-25 23:48:17.823406",
+    "operating_day": "2026-12-25",
+    "catch_up_days": 9
+  },
+  "during_test": {
+    "total": 30,
+    "distinct_ids": 30,
+    "batches": 10,
+    "applied": 30,
+    "unusual_attempts": 0,
+    "missing_snapshots": 0,
+    "max_secs": "13.695",
+    "mean_secs": "8.126"
+  },
+  "daily_net_only": {
+    "checked": 633,
+    "errors": 2
+  },
+  "orders": {
+    "orders": 1243,
+    "mismatches": 0
+  },
+  "capacity_overruns": {
+    "violations": 0
+  },
+  "shipments": {
+    "total": 1266,
+    "orphaned": 0,
+    "unsized_arrivals": 0
+  },
+  "drift": {
+    "all": {
+      "points": 74,
+      "rows": [
+        1920,
+        1977
+      ],
+      "metrics": {
+        "inv_vs_safety": {
+          "psi": 1.1099,
+          "means": [
+            2.69486,
+            1.61112
+          ],
+          "medians": [
+            2.5702,
+            1.53333
+          ]
+        },
+        "cover_days": {
+          "psi": 0.778,
+          "means": [
+            17.4452,
+            10.93666
+          ],
+          "medians": [
+            15.42857,
+            8.8647
+          ]
+        },
+        "sm_delay_mean_14d": {
+          "psi": 1.4309,
+          "means": [
+            1.52213,
+            1.02417
+          ],
+          "medians": [
+            0.0,
+            0.47771
+          ]
+        },
+        "sm_late_pct_30d": {
+          "psi": 0.2888,
+          "means": [
+            29.58761,
+            26.91529
+          ],
+          "medians": [
+            0.0,
+            25.0
+          ]
+        },
+        "sm_wx_severe_7d": {
+          "psi": 0.0,
+          "means": [
+            0.02135,
+            0.05381
+          ],
+          "medians": [
+            0.0,
+            0.0
+          ]
+        },
+        "on_hand": {
+          "psi": 0.2778,
+          "means": [
+            198.925,
+            124.51138
+          ],
+          "medians": [
+            139.5,
+            83.0
+          ]
+        },
+        "on_order": {
+          "psi": 0.3303,
+          "means": [
+            210.34375,
+            241.43349
+          ],
+          "medians": [
+            136.0,
+            164.0
+          ]
+        },
+        "safety_stock": {
+          "psi": 0.0059,
+          "means": [
+            74.19427,
+            72.00303
+          ],
+          "medians": [
+            58.0,
+            57.0
+          ]
+        },
+        "avg_daily_usage": {
+          "psi": 0.0071,
+          "means": [
+            12.19724,
+            11.84173
+          ],
+          "medians": [
+            9.07,
+            8.89
+          ]
+        },
+        "demand_qty": {
+          "psi": 0.0069,
+          "means": [
+            12.6375,
+            12.522
+          ],
+          "medians": [
+            9.0,
+            9.0
+          ]
+        }
+      },
+      "below_safety": [
+        208,
+        406
+      ],
+      "empty": [
+        35,
+        29
+      ]
+    },
+    "continuous": {
+      "points": 64,
+      "rows": [
+        1920,
+        1920
+      ],
+      "metrics": {
+        "inv_vs_safety": {
+          "psi": 1.0901,
+          "means": [
+            2.69486,
+            1.64303
+          ],
+          "medians": [
+            2.5702,
+            1.5625
+          ]
+        },
+        "cover_days": {
+          "psi": 0.7524,
+          "means": [
+            17.4452,
+            11.17428
+          ],
+          "medians": [
+            15.42857,
+            9.06667
+          ]
+        },
+        "sm_delay_mean_14d": {
+          "psi": 1.4185,
+          "means": [
+            1.52213,
+            1.03947
+          ],
+          "medians": [
+            0.0,
+            0.47771
+          ]
+        },
+        "sm_late_pct_30d": {
+          "psi": 0.2785,
+          "means": [
+            29.58761,
+            27.006
+          ],
+          "medians": [
+            0.0,
+            25.0
+          ]
+        },
+        "sm_wx_severe_7d": {
+          "psi": 0.0,
+          "means": [
+            0.02135,
+            0.0528
+          ],
+          "medians": [
+            0.0,
+            0.0
+          ]
+        },
+        "on_hand": {
+          "psi": 0.253,
+          "means": [
+            198.925,
+            127.72813
+          ],
+          "medians": [
+            139.5,
+            87.0
+          ]
+        },
+        "on_order": {
+          "psi": 0.3171,
+          "means": [
+            210.34375,
+            245.00469
+          ],
+          "medians": [
+            136.0,
+            166.0
+          ]
+        },
+        "safety_stock": {
+          "psi": 0.0028,
+          "means": [
+            74.19427,
+            73.29479
+          ],
+          "medians": [
+            58.0,
+            58.0
+          ]
+        },
+        "avg_daily_usage": {
+          "psi": 0.0036,
+          "means": [
+            12.19724,
+            12.03618
+          ],
+          "medians": [
+            9.07,
+            8.98
+          ]
+        },
+        "demand_qty": {
+          "psi": 0.0047,
+          "means": [
+            12.6375,
+            12.73438
+          ],
+          "medians": [
+            9.0,
+            9.0
+          ]
+        }
+      },
+      "below_safety": [
+        208,
+        359
+      ],
+      "empty": [
+        35,
+        17
+      ]
+    },
+    "start": "2026-10-27",
+    "split": "2026-11-26",
+    "through": "2026-12-25",
+    "mismatches": {
+      "inv_vs_safety": 0,
+      "cover_days": 0,
+      "sm_delay_mean_14d": 0,
+      "sm_late_pct_30d": 0,
+      "shares": 0,
+      "delay_mean_14d": 0,
+      "late_pct_30d": 0,
+      "missing_scores": 0,
+      "invalid_probabilities": 0
+    },
+    "supplier_days": 3660,
+    "receipts": [
+      {
+        "total": 129,
+        "suppliers": 61,
+        "missing_delay": 0,
+        "late": 43,
+        "mean_delay": 2.124031007751938
+      },
+      {
+        "total": 214,
+        "suppliers": 59,
+        "missing_delay": 0,
+        "late": 57,
+        "mean_delay": 0.9018691588785047
+      }
+    ],
+    "issued_predictions": [
+      {
+        "model_version": "stockpoint-bedb0c6a5042a39e6b0f",
+        "first_date": "2026-10-27",
+        "last_date": "2026-12-15",
+        "scores": 3200,
+        "mature": 2880,
+        "positives": 129,
+        "invalid": 0,
+        "brier": 0.05569059760841761
+      },
+      {
+        "model_version": "stockpoint-lr-82aa113e123a2f07f936",
+        "first_date": "2026-12-16",
+        "last_date": "2026-12-25",
+        "scores": 697,
+        "mature": 0,
+        "positives": null,
+        "invalid": 0,
+        "brier": null
+      }
+    ]
+  },
+  "largest_increases": [
+    {
+      "component_id": "CX055",
+      "warehouse_id": "W08",
+      "prior_days": 0,
+      "recent_days": 14,
+      "empty_days": 2,
+      "increase": 14
+    },
+    {
+      "component_id": "CX041",
+      "warehouse_id": "W05",
+      "prior_days": 0,
+      "recent_days": 13,
+      "empty_days": 0,
+      "increase": 13
+    },
+    {
+      "component_id": "CX022",
+      "warehouse_id": "W04",
+      "prior_days": 5,
+      "recent_days": 17,
+      "empty_days": 2,
+      "increase": 12
+    },
+    {
+      "component_id": "CX042",
+      "warehouse_id": "W06",
+      "prior_days": 1,
+      "recent_days": 13,
+      "empty_days": 0,
+      "increase": 12
+    },
+    {
+      "component_id": "CX017",
+      "warehouse_id": "W07",
+      "prior_days": 1,
+      "recent_days": 12,
+      "empty_days": 1,
+      "increase": 11
+    }
+  ],
+  "complete_days": {
+    "baseline": [
+      "2026-10-26",
+      "2026-11-24"
+    ],
+    "recent": [
+      "2026-11-25",
+      "2026-12-24"
+    ],
+    "rows": [
+      1920,
+      1967
+    ],
+    "psi": {
+      "inv_vs_safety": 1.048,
+      "cover_days": 0.7546,
+      "sm_delay_mean_14d": 1.4514,
+      "sm_late_pct_30d": 0.2984,
+      "sm_wx_severe_7d": 0.0
+    }
+  },
+  "transactions": [
+    {
+      "kind": "dispatch",
+      "events": 1,
+      "requested": null,
+      "short_units": null,
+      "bad_balances": 0,
+      "missing_or_duplicate_imports": 0,
+      "missing_orders": 0
+    },
+    {
+      "kind": "reorder",
+      "events": 1,
+      "requested": null,
+      "short_units": null,
+      "bad_balances": 0,
+      "missing_or_duplicate_imports": 0,
+      "missing_orders": 0
+    },
+    {
+      "kind": "sale",
+      "events": 28,
+      "requested": 49,
+      "short_units": "2.0",
+      "bad_balances": 0,
+      "missing_or_duplicate_imports": 0,
+      "missing_orders": 0
+    }
+  ],
+  "latest_feeds": [
+    [
+      "Commodity prices",
+      "ready"
+    ],
+    [
+      "News",
+      "ready"
+    ],
+    [
+      "NY Fed GSCPI",
+      "ready"
+    ],
+    [
+      "PortWatch chokepoints",
+      "ready"
+    ],
+    [
+      "PortWatch ports",
+      "ready"
+    ],
+    [
+      "Weather",
+      "ready"
+    ],
+    [
+      "World Bank LPI",
+      "ready"
+    ]
+  ],
+  "http_checks": {
+    "samples": 31,
+    "both_200": 31
+  },
+  "airflow_runs": {
+    "total": 57,
+    "failed": 5
+  },
+  "ordered_replay": {
+    "errors": [],
+    "unmatched_days": 0,
+    "unmatched_points": 0
+  }
+}
