@@ -293,6 +293,12 @@ Both use promised duration. The application splits warehouse rows chronologicall
 
 Open the badge to inspect the latest GitHub Actions runs. The [CI workflow](.github/workflows/ci.yml) runs lint checks, prepares PostgreSQL, runs tests with coverage and audits dependencies. The dated report below describes an earlier revision.
 
+### Temporary Pillow source build
+
+The [upstream fix for CVE-2026-137940](https://github.com/python-pillow/Pillow/pull/10641) is pinned by commit and archive hash while a patched stable wheel is unavailable. New installs compile Pillow. The Linux images install the compiler, JPEG and zlib headers. Native builds need the [Pillow build prerequisites](https://pillow.readthedocs.io/en/stable/installation/building-from-source.html). On Windows, use the Linux containers if a native compiler and libraries are unavailable. Rebuild existing environments to pick up the fix.
+
+The release audit still checks the pinned PyPI packages. Because pip-audit skips direct URLs, CI separately verifies the archive and patched source, checks the upstream revision with OSV, reviews advisories against the last stable baseline, and verifies the installed build. Once a fixed stable release is available, replace the direct references in both manifests with the reviewed release, retire the temporary source checks and rerun CI.
+
 For a focused check, activate a Python 3.11 virtual environment in the project root and run these commands.
 
 ```sh

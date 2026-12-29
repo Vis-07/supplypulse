@@ -2,7 +2,7 @@
 FROM python:3.11-slim@sha256:07d4824036af339fa1b6ef769cc99d9c10a141769538b52b3b597c84f7a7b535
 ENV PYTHONUNBUFFERED=1 PIP_NO_CACHE_DIR=1
 WORKDIR /app
-RUN apt-get update && apt-get install -y --no-install-recommends build-essential libgomp1 && rm -rf /var/lib/apt/lists/*
+RUN apt-get update && apt-get install -y --no-install-recommends build-essential libgomp1 libjpeg-dev zlib1g-dev && rm -rf /var/lib/apt/lists/*
 # Install Python dependencies first so code edits never invalidate package layer cache
 COPY pyproject.toml requirements-linux-py311.lock ./
 RUN pip install -r requirements-linux-py311.lock
