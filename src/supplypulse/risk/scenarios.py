@@ -88,6 +88,14 @@ class ScenarioData:
                      "JOIN dwh.dim_component c USING (component_id) WHERE i.date = :d",
                      params={"d": self.asof.date()}).set_index(["component_id", "warehouse_id"])
         self.orders = outstanding_receipts(self.eng, self.asof)
+        self.transfers = {}
+        inbound = q("""SELECT component_id, destination, units, eta FROM dwh.factory_allocations
+                       WHERE kind='transfer_buffer_stock' AND dispatched_on<=:d
+                       AND (received_on IS NULL OR received_on>:d)""", params={"d": self.asof.date()})
+        for row in inbound.itertuples():
+            arrival = max(1, (pd.Timestamp(row.eta) - self.asof).days)
+            if arrival <= HORIZON:
+                self.transfers.setdefault((row.component_id, row.destination), []).append((arrival, row.units))
         self.orders["overdue"] = (self.asof - self.orders.promised_date).dt.days.clip(lower=0)
         self.sc = q("SELECT supplier_id, component_id, share_pct, contract_lead_time_days FROM dwh.supplier_components")
         self.sup = q("SELECT supplier_id, backup_supplier_id, country_iso3 FROM dwh.dim_supplier").set_index("supplier_id")
@@ -202,6 +210,8 @@ def simulate_deterministic(sd: ScenarioData, cid: str, wid: str, p: Params) -> d
     o = sd.open_orders(cid, wid)
     eta = _shift_etas(o, p, sd)
     arr = np.zeros(HORIZON + 1)
+    for arrival, units in getattr(sd, "transfers", {}).get((cid, wid), []):
+        arr[arrival] += units
     for e, q in zip(eta, o.outstanding_qty.to_numpy(float)):
         if e <= HORIZON:
             arr[int(np.ceil(e))] += q
@@ -224,7 +234,7 @@ def simulate_deterministic(sd: ScenarioData, cid: str, wid: str, p: Params) -> d
                 value_at_risk=round(short * float(inv.unit_cost), 0))
 
 
-def simulate_mc(sd: ScenarioData, cid: str, wid: str, p: Params) -> dict:
+def simulate_mc(sd: ScenarioData, cid: str, wid: str, p: Params, *, capture=None) -> dict:
     rng = np.random.default_rng(p.seed)
     S, H = p.n_sims, HORIZON
     inv = sd.inv.loc[(cid, wid)]
@@ -232,12 +242,15 @@ def simulate_mc(sd: ScenarioData, cid: str, wid: str, p: Params) -> dict:
     mu = np.maximum(sd.demand_curve(cid, wid) * (1 + p.demand_change_pct / 100.0), 0.0)
     dem = rng.poisson(mu[None, :], size=(S, H)).astype(float)
     arr = np.zeros((S, H + 1))
+    for arrival, units in getattr(sd, "transfers", {}).get((cid, wid), []):
+        arr[:, arrival] += units
+    lots = []
     o = sd.open_orders(cid, wid)
     matches = _order_matches_scope(o, p, sd)
     for idx, r in enumerate(o.itertuples()):
         delays, fills = sd.hist.get(r.supplier_id, (np.array([0.0]), np.array([1.0])))
         d = rng.choice(delays, size=S)
-        f = np.minimum(rng.choice(fills, size=S), 1.0)
+        f = np.clip(rng.choice(fills, size=S), 0.0, 1.0)
         mine = bool(matches[idx])
         if r.overdue > 0:      # already late: the wait is open-ended, modelled as exponential
             wait = 1 + rng.exponential(max(3.0, 0.5 * r.overdue + 0.3 * float(sd.delay14.get(r.supplier_id, 0))), S)
@@ -249,11 +262,15 @@ def simulate_mc(sd: ScenarioData, cid: str, wid: str, p: Params) -> dict:
             if p.outage_days:
                 eta = np.maximum(eta, p.outage_days + 1)
         eta = np.ceil(np.maximum(eta, 1)).astype(int)
+        if capture is not None:
+            lots.append((getattr(r, "order_id", None), getattr(r, "shipment_id", None), r.outstanding_qty, eta, f))
         ok = eta <= H
         np.add.at(arr, (np.arange(S)[ok], eta[ok]), (f * r.outstanding_qty)[ok])
     if p.bridge_days and 1 <= int(np.ceil(p.bridge_lead_days)) <= H:
         arr[:, int(np.ceil(p.bridge_lead_days))] += p.bridge_days * usage
     oh = np.full(S, float(inv.on_hand) + p.buffer_days * usage)
+    if capture is not None:
+        capture.append((np.cumsum(dem[:, :30] - arr[:, 1:31], axis=1) - oh[:, None], lots))
     short = np.zeros(S)
     first = np.full(S, np.inf)
     cover30 = np.zeros(S)
@@ -336,7 +353,8 @@ def response_economics(comparison, cost=None):
 
 
 def run_scenario(p: Params, sd: ScenarioData | None = None, save: bool = False, user: str = "api", *,
-                 include_comparison: bool = False, response_cost_inr: float | None = None) -> dict:
+                 include_comparison: bool = False, response_cost_inr: float | None = None,
+                 compare_offers: bool = False, budget_inr: float | None = None) -> dict:
     sd = sd or ScenarioData()
     base = Params(**{**p.__dict__, "delay_days": 0, "outage_days": 0, "demand_change_pct": 0, "expedite_days": 0,
                      "buffer_days": 0, "bridge_days": 0})
@@ -346,12 +364,22 @@ def run_scenario(p: Params, sd: ScenarioData | None = None, save: bool = False, 
     rows, curves = [], {}
     points = _stockpoints(sd, p)
     coverage = sd.receipt_coverage(points)
+    if compare_offers and len(points) > 1:
+        raise ValueError("Choose a single stockpoint for quote comparison")
+    capture = [] if compare_offers else None
+    include_comparison = include_comparison or compare_offers
     for cid, wid in points:
         b, a = simulate_deterministic(sd, cid, wid, base), simulate_deterministic(sd, cid, wid, p)
-        bm, am = simulate_mc(sd, cid, wid, base), simulate_mc(sd, cid, wid, p)
+        bm = simulate_mc(sd, cid, wid, base)
+        am = simulate_mc(sd, cid, wid, p, capture=capture if p == disruption else None)
         unit = float(sd.inv.loc[(cid, wid), "unit_cost"])
         if include_comparison:
-            stressed = am if p == disruption else (bm if disruption.is_baseline() else simulate_mc(sd, cid, wid, disruption))
+            if p == disruption:
+                stressed = am
+            elif disruption.is_baseline() and not compare_offers:
+                stressed = bm
+            else:
+                stressed = simulate_mc(sd, cid, wid, disruption, capture=capture)
             for state, outcome in (("baseline", bm), ("disruption", stressed), ("mitigation", am)):
                 entry = comparison[state]
                 entry["max_p_stockout_30d"] = max(entry["max_p_stockout_30d"], outcome["p_stockout_30d"])
@@ -395,6 +423,11 @@ def run_scenario(p: Params, sd: ScenarioData | None = None, save: bool = False, 
                top_curves={f"{r.component_id}@{r.warehouse_id}": curves[f"{r.component_id}@{r.warehouse_id}"]
                            for r in df.head(3).itertuples()})
     if include_comparison:
+        if compare_offers:
+            from supplypulse.risk.response_options import compare_offers as rank_offers
+            res["params"].update(compare_offers=True, budget_inr=budget_inr)
+            res["offer_comparison"] = rank_offers(capture[0], sd.offers, sd.asof.date(), unit, budget_inr,
+                                                  disruption.outage_days, incomplete=coverage["omitted_records"] > 0)
         res["comparison"] = comparison
         res["response_economics"] = response_economics(comparison, response_cost_inr)
         if response_cost_inr is not None:

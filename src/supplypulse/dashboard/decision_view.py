@@ -8,6 +8,41 @@ from supplypulse.dashboard.planning import fmt, grid, pct
 from supplypulse.formatting import inr
 from supplypulse.risk.prescriptive import METHOD, NO_COSTED_OPTION, TITLES
 
+
+def offer_table(result):
+    comparison = result.get("offer_comparison")
+    if not comparison:
+        return None
+    if comparison.get("reason"):
+        return html.P("Quote comparison unavailable. " + comparison["reason"], role="alert")
+    rows = []
+    for item in comparison["options"]:
+        kind = item["action_type"]
+        label = TITLES.get(kind, "Extra buffer")
+        source = " / ".join(filter(None, [item.get("quote_id"), item.get("source_id")]))
+        rows.append([label, source or "—", item.get("arrival", "—"), item.get("quantity", "—"),
+                     item.get("units_avoided", "—"),
+                     *[f"₹{item[k]:,.2f}" if k in item else "—" for k in ("cost_inr", "net_inr")],
+                     item.get("reason", item["status"])])
+    if comparison["quote_id"]:
+        message = f"Highest modeled net value · {comparison['quote_id']}"
+    elif any(row["status"] == "conditional" for row in comparison["options"]):
+        message = "No quoted action improves modeled net value over doing nothing."
+    else:
+        message = "No eligible quote covers a preventable shortage within these limits."
+    synthetic = any((item.get("quote_id") or "").startswith("SIMQ-") for item in comparison["options"])
+    budget = comparison["budget_inr"]
+    return html.Section([
+        html.H3("30-day quote comparison"), html.Strong(message),
+        html.P("SIMQ quotes use synthetic prices and capacity.") if synthetic else None,
+        html.P(f"Quote budget ₹{budget:,.2f}" if budget is not None else "No quote budget set."),
+        html.P("Each quote is evaluated separately against the same disruption before manual mitigation. "
+               "Net value uses component cost less extra spending and assumes delivery as quoted. "
+               "No inventory or funds are reserved."),
+        grid(["Action", "Quote / source", "Arrival", "Units", "Shortage avoided (units)", "Spend", "Net", "Status"], rows),
+    ], className="planner-panel")
+
+
 HISTORICAL_ASSUMPTIONS = {
     "air_expedite": ("Transit reduced by 10–14 days", "Confirm carrier capacity and cutoff"),
     "switch_backup_supplier": ("Backup lead time of 5–7 days", "Confirm qualification, MOQ and capacity"),

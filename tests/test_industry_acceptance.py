@@ -143,12 +143,15 @@ def test_response_cost_through_dashboard_and_api(monkeypatch):
 
     sd = scenario_fixture()
     sd.inv["criticality"] = "B"
-    monkeypatch.setattr(main, "scenario_data", lambda: sd)
+    sd.offers = []
+    monkeypatch.setattr(main, "scenario_data", lambda point: sd)
     monkeypatch.setitem(main.app.dependency_overrides, main.get_current_user,
                         lambda: main.UserContext(user="test-planner", role="planner"))
     client = TestClient(main.app)
     inputs = dict(scope="component", component_id="C1", warehouse_id="W1", delay_days=40, bridge_days=5)
     assert client.post("/v1/simulate", json=dict(inputs, response_cost_inr=-1)).status_code == 422
+    assert client.post("/v1/simulate", json=dict(inputs, budget_inr=-1)).status_code == 422
+    assert client.post("/v1/simulate", json=dict(inputs, budget_inr=0, warehouse_id=None)).status_code == 422
 
     def post(path, method, json):
         assert method == "post" and json["response_cost_inr"] == 125.25
@@ -156,14 +159,17 @@ def test_response_cost_through_dashboard_and_api(monkeypatch):
         assert response.status_code == 200, response.text
         data = response.json()
         econ = data["response_economics"]
+        assert data["offer_comparison"]["budget_inr"] == 100
+        assert data["offer_comparison"]["expected_units_short"] == data["comparison"]["disruption"]["expected_units_short_30d"]
         assert econ["shortage_value_avoided_inr"] > 0
         assert econ["modeled_margin_inr"] == pytest.approx(econ["shortage_value_avoided_inr"] - 125.25)
         return data
 
     monkeypatch.setattr(dashboard, "api", post)
     result = dashboard.run_interactive_simulation(1, "component", None, None, None, "C1", 40, 0, 0,
-                                                  0, 5, 2, 0, "W1", 125.25)
+                                                  0, 5, 2, 0, "W1", 125.25, 100)
     assert "₹125.25" in str(result) and "Modeled reduction exceeds spending" in str(result)
+    assert "Quote budget ₹100.00" in str(result)
 
 
 def test_readiness_requires_both_pipeline_outputs(monkeypatch):

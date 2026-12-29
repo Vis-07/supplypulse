@@ -10,6 +10,16 @@ Leaving the cost blank returns the estimated change in shortage value and an unk
 
 `POST /v1/simulate` accepts an optional `response_cost_inr`. Providing it requests the comparison automatically. A nonempty comparison includes `response_economics` with the horizon, valuation basis, expected units avoided, avoided shortage value, response cost and modeled margin. If cost is absent, both cost and margin are null. The response also reports omitted receipt records under `receipt_coverage`.
 
+## Comparing quotes and setting a budget
+
+Select one component and warehouse in Scenario Lab. The **Quote budget (INR)** field applies to each alternative separately. Leave it blank for no spending limit or enter zero to allow only free responses. For the API, pass `compare_offers: true` or supply `budget_inr` with component scope and both IDs. The `offer_comparison` result is separate from manual response economics.
+
+The model compares doing nothing, air freight, a backup supplier and donor stock using the same 30 days of simulated demand and disrupted deliveries. It counts transfers already in transit at their scheduled arrival. Each new offer must have available capacity, a price and a valid date at the inventory snapshot. An air quote must identify one open lot. It moves the simulated filled quantity forward only on paths where the original delivery would arrive later. A transfer or backup offer assumes the quoted quantity arrives on time. Extra buffer stays a manual scenario because the catalog has no independent price for it.
+
+For each quote, the model chooses a whole quantity within capacity and budget. It maximizes the mean shortage reduction valued at component unit cost, less fixed and per-unit charges. Each additional unit can prevent at most as much shortage as the preceding unit, so the search stops where marginal value falls to the premium. Equal net value favors lower spend and then no action. Missing receipt details or an invalid component cost block ranking. Check the reasons for unavailable quotes before interpreting a no-action result.
+
+This calculation covers one action for one component at one warehouse. It does not allocate a shared budget across warehouses. Quotes beginning with `SIMQ-` use simulated prices and capacity. Confirm current terms with the source before acting.
+
 ## Snapshot check
 
 Three separate component scenarios used an isolated copy of the synthetic 25 December 2026 warehouse, a 14-day delay, three days of extra buffer, 800 iterations and seed 7. No receipt records were omitted. The scenarios used no supplied cost, so every margin was unknown.
@@ -21,3 +31,15 @@ Three separate component scenarios used an isolated copy of the synthetic 25 Dec
 | CX042 at W06 | 63.12 | ₹62,299.44 |
 
 These figures describe the snapshot. They are estimates and do not represent realized savings. The checks left the number of saved scenario runs unchanged.
+
+### Quote selection across the same synthetic snapshot
+
+Each of 74 component and warehouse pairs was evaluated independently with a 14-day delay, 800 iterations, seed 7 and no manual mitigation. Each row counts the top option per pair. The spending cap resets for every pair.
+
+| Budget per pair | Backup supplier | Air freight | Donor transfer | No action |
+|---|---:|---:|---:|---:|
+| ₹0 | 0 | 0 | 0 | 74 |
+| ₹5,000 | 37 | 25 | 9 | 3 |
+| Unrestricted | 39 | 26 | 6 | 3 |
+
+All 222 runs checked the disruption shortage against the scenario calculation, the selected quantities against quoted capacity, and the costs against each spending cap. For each pair the best modeled net value stayed the same or improved as the spending limit increased.

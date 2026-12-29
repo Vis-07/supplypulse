@@ -341,12 +341,16 @@ def latest(table: str, col: str = "as_of_date"):
     return df.d[0]
 
 
-def scenario_data():
+def scenario_data(offer_point=None):
+    from supplypulse.risk.response_options import current_offers
     from supplypulse.risk.scenarios import ScenarioData
     # Even the packaged sample accepts deliveries and warehouse imports.
     # Read one consistent snapshot per run, including changes from other workers.
     with ENG.connect().execution_options(isolation_level="REPEATABLE READ") as tx:
-        return ScenarioData(tx)
+        sd = ScenarioData(tx)
+        if offer_point:
+            sd.offers = current_offers(tx, sd.asof.date(), *offer_point)
+        return sd
 
 
 # ------------------------------------------------------------------ Pydantic Response Models
@@ -490,6 +494,8 @@ class ScenarioRequest(BaseModel):
 
 
 class ComparisonRequest(ScenarioRequest):
+    compare_offers: bool = False
+    budget_inr: float | None = Field(None, ge=0, le=1e15, allow_inf_nan=False)
     response_cost_inr: float | None = Field(
         None, ge=0, le=1e15, allow_inf_nan=False, description="Incremental cost in INR for the entire response."
     )
@@ -1938,7 +1944,15 @@ def simulate(req: ComparisonRequest, auth_user: UserContext = Depends(require_pe
     cost = d.pop("response_cost_inr", None)
     if cost is not None:
         comparison.update(include_comparison=True, response_cost_inr=cost)
-    return safe(run_scenario(Params.from_dict(d), scenario_data(), save=save, user=auth_user.user or user, **comparison))
+    budget = d.pop("budget_inr", None)
+    if d.pop("compare_offers", False) or budget is not None:
+        if req.scope != "component" or not req.component_id or not req.warehouse_id:
+            raise HTTPException(422, "Quote comparison requires one component and warehouse")
+        comparison.update(include_comparison=True, compare_offers=True, budget_inr=budget)
+        sd = scenario_data((req.component_id, req.warehouse_id))
+    else:
+        sd = scenario_data()
+    return safe(run_scenario(Params.from_dict(d), sd, save=save, user=auth_user.user or user, **comparison))
 
 
 @v1_router.post("/simulate/montecarlo")

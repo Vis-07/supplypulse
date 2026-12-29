@@ -38,6 +38,7 @@ from supplypulse.dashboard.decision_view import (
     compare_actions,
     counterfactual_details,
     drivers_figure,
+    offer_table,
     order_evidence,
     scenario_economics,
     scenario_receipt_coverage,
@@ -947,6 +948,9 @@ def page_scenario(user_prof: dict):
                                                                      step=0.01, placeholder="Optional"))],
                          className="ops-scenario-fields")]),
             ], className="planner-assumptions"),
+            planning.field("Quote budget (INR)", dcc.Input(id="sc-budget", type="number", min=0,
+                                                          step=0.01, placeholder="Optional")),
+            html.P("Choose one component and warehouse to compare dated quotes. The budget limits quotes only."),
             html.Button("Compare scenarios", id="btn-sim", n_clicks=0, className="sp-btn sp-btn-primary"),
         ], className="planner-panel"),
         dcc.Store(id="scenario-live"),
@@ -2223,6 +2227,7 @@ def load_scenario_preset(clicks, catalog):
     State("sc-buf", "value"),
     State("sc-wh", "value"),
     State("sc-cost", "value"),
+    State("sc-budget", "value"),
     running=[(Output("btn-sim", "disabled"), True, False),
              (Output("btn-sim", "children"), "Simulating…", "Compare scenarios")],
     prevent_initial_call=True,
@@ -2232,7 +2237,7 @@ def refresh_scenario(n, version, *values):
 
 
 def run_interactive_simulation(n, scope, sup, region, crit, comp, delay, out, dem, exp, bridge, bl, buf,
-                               warehouse=None, cost=None):
+                               warehouse=None, cost=None, budget=None):
     started = monotonic()
     for label, value, lower, upper in [
         ("Delay", delay, 0, 90), ("Outage", out, 0, 90), ("Demand change (%)", dem, -80, 300),
@@ -2263,6 +2268,14 @@ def run_interactive_simulation(n, scope, sup, region, crit, comp, delay, out, de
         if not 0 <= cost <= 1e15:
             return html.P("Enter a valid non-negative total response cost.", role="alert")
         body["response_cost_inr"] = cost
+    if body["component_id"] and body["warehouse_id"]:
+        body["compare_offers"] = True
+        if budget is not None:
+            if not 0 <= budget <= 1e15:
+                return html.P("Enter a valid non-negative quote budget.", role="alert")
+            body["budget_inr"] = budget
+    elif budget is not None:
+        return html.P("Choose one component and warehouse or clear the quote budget.", role="alert")
     r = api("/v1/simulate", "post", json=body)
     if failed(r):
         return html.Div([err(r), html.P("Review the scope and inputs, then choose Compare scenarios to retry.")], role="alert")
@@ -2282,6 +2295,7 @@ def run_interactive_simulation(n, scope, sup, region, crit, comp, delay, out, de
                f'Seed {r["params"]["seed"]} · {monotonic() - started:.1f} seconds'),
         scenario_table(r),
         scenario_economics(r),
+        offer_table(r),
         receipt_coverage,
         html.P("Baseline uses the current inbound plan. Disruption applies the stress inputs. Mitigation also applies the proposed response."),
         html.P("Each estimate is conditional on demand, arrival timing and available supply. Shortage value is expected units short "
