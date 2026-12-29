@@ -21,7 +21,7 @@ import secrets
 from datetime import timedelta
 from time import monotonic
 from typing import Any
-from urllib.parse import parse_qs
+from urllib.parse import parse_qs, urlsplit
 
 import numpy as np
 import pandas as pd
@@ -29,7 +29,7 @@ import plotly.express as px
 import plotly.graph_objects as go
 import requests
 from dash import ALL, MATCH, Dash, Input, Output, Patch, State, callback_context, dash_table, dcc, html, no_update, set_props
-from flask import abort, has_request_context, request, session
+from flask import abort, has_request_context, redirect, request, session
 from plotly.utils import PlotlyJSONEncoder
 
 from supplypulse.dashboard import case_updates, inbox, live, planning, proposals, stream, warehouse_work
@@ -1477,9 +1477,17 @@ def selected_map_marker(click_data):
 
 @app.server.before_request
 def protect_browser_mutations():
+    expected = os.getenv("PUBLIC_BASE_URL", "http://localhost:8050").rstrip("/")
+    # Use one session origin for local demo pages before Dash sends its first POST.
+    if (request.method == "GET" and os.getenv("ENVIRONMENT") == "demo"
+            and "text/html" in request.headers.get("Accept", "")):
+        target = urlsplit(expected)
+        current = urlsplit(request.host_url)
+        if (target.scheme == current.scheme == "http" and target.port == current.port
+                and {target.hostname, current.hostname} == {"localhost", "127.0.0.1"}):
+            return redirect(expected + request.full_path.removesuffix("?"))
     if request.method not in ("GET", "HEAD", "OPTIONS"):
         origin = request.headers.get("Origin")
-        expected = os.getenv("PUBLIC_BASE_URL", "http://localhost:8050").rstrip("/")
         if (origin and origin != expected) or (not origin and os.getenv("ENVIRONMENT") == "production"):
             abort(403)
 

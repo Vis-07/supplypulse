@@ -43,3 +43,13 @@ Each of 74 component and warehouse pairs was evaluated independently with a 14-d
 | Unrestricted | 39 | 26 | 6 | 3 |
 
 All 222 runs checked the disruption shortage against the scenario calculation, the selected quantities against quoted capacity, and the costs against each spending cap. For each pair the best modeled net value stayed the same or improved as the spending limit increased.
+
+## Repeat the factory checks
+
+With the provisioned local three-workspace demo running, use the following command from the repository root. It checks the real-time synthetic factory even if the dashboard is showing another workspace.
+
+```powershell
+docker exec -e OPERATING_MODE=real -e POSTGRES_DB=supplypulse_demo_streamlive supplypulse-api python -B scripts/check_scenario_quotes.py
+```
+
+The check uses a single read-only PostgreSQL transaction. It reconciles three consecutive inventory snapshots against receipts, sales, transfers and event records, then runs the three budget levels for every current stockpoint. It requires three posted factory days and eligible quotes. The exact recommendations change with the inventory date and the current event history.

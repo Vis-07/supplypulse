@@ -172,6 +172,22 @@ def test_response_cost_through_dashboard_and_api(monkeypatch):
     assert "Quote budget ₹100.00" in str(result)
 
 
+def test_demo_loopback_page_uses_configured_origin_without_relaxing_post_checks(monkeypatch):
+    from supplypulse.dashboard.app import app
+
+    monkeypatch.setenv("ENVIRONMENT", "demo")
+    monkeypatch.setenv("PUBLIC_BASE_URL", "http://localhost:8050")
+    client = app.server.test_client()
+    alias = "http://127.0.0.1:8050"
+    path = "/app/scenarios?component_id=C1&warehouse_id=W1"
+    response = client.get(path, base_url=alias, headers={"Accept": "text/html"})
+    assert response.status_code == 302
+    assert response.location == "http://localhost:8050" + path
+    assert client.post("/_dash-update-component", base_url=alias, headers={"Origin": alias}).status_code == 403
+    monkeypatch.setenv("ENVIRONMENT", "production")
+    assert client.get(path, base_url=alias, headers={"Accept": "text/html"}).status_code != 302
+
+
 def test_readiness_requires_both_pipeline_outputs(monkeypatch):
     from supplypulse.api import main
     for suppliers, stockpoints in [(False, False), (True, False), (False, True)]:
