@@ -122,6 +122,72 @@ def test_scenario_reports_missing_supply_once_for_selected_stockpoints(monkeypat
     assert empty["receipt_coverage"] == dict.fromkeys(result["receipt_coverage"], 0)
 
 
+@pytest.mark.parametrize("cost,expected", [(None, None), (0, 200), (200, 0), (201.25, -1.25)])
+def test_response_margin_uses_disruption_and_distinguishes_missing_spend(cost, expected):
+    from supplypulse.risk.scenarios import response_economics
+    states = {k: dict(shortage_value_inr_30d=v, expected_units_short_30d=v / 100)
+              for k, v in (("baseline", 50), ("disruption", 350), ("mitigation", 150))}
+    result = response_economics(states, cost)
+    assert result["expected_units_avoided"] == 2
+    assert result["shortage_value_avoided_inr"] == 200
+    assert result["modeled_margin_inr"] == expected
+    states["mitigation"] = states["disruption"]
+    assert response_economics(states, 20)["modeled_margin_inr"] == -20
+
+
+def test_response_cost_through_dashboard_and_api(monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from supplypulse.api import main
+    from supplypulse.dashboard import app as dashboard
+
+    sd = scenario_fixture()
+    sd.inv["criticality"] = "B"
+    sd.offers = []
+    monkeypatch.setattr(main, "scenario_data", lambda point: sd)
+    monkeypatch.setitem(main.app.dependency_overrides, main.get_current_user,
+                        lambda: main.UserContext(user="test-planner", role="planner"))
+    client = TestClient(main.app)
+    inputs = dict(scope="component", component_id="C1", warehouse_id="W1", delay_days=40, bridge_days=5)
+    assert client.post("/v1/simulate", json=dict(inputs, response_cost_inr=-1)).status_code == 422
+    assert client.post("/v1/simulate", json=dict(inputs, budget_inr=-1)).status_code == 422
+    assert client.post("/v1/simulate", json=dict(inputs, budget_inr=0, warehouse_id=None)).status_code == 422
+
+    def post(path, method, json):
+        assert method == "post" and json["response_cost_inr"] == 125.25
+        response = client.post(path, json=json)
+        assert response.status_code == 200, response.text
+        data = response.json()
+        econ = data["response_economics"]
+        assert data["offer_comparison"]["budget_inr"] == 100
+        assert data["offer_comparison"]["expected_units_short"] == data["comparison"]["disruption"]["expected_units_short_30d"]
+        assert econ["shortage_value_avoided_inr"] > 0
+        assert econ["modeled_margin_inr"] == pytest.approx(econ["shortage_value_avoided_inr"] - 125.25)
+        return data
+
+    monkeypatch.setattr(dashboard, "api", post)
+    result = dashboard.run_interactive_simulation(1, "component", None, None, None, "C1", 40, 0, 0,
+                                                  0, 5, 2, 0, "W1", 125.25, 100)
+    assert "₹125.25" in str(result) and "Modeled reduction exceeds spending" in str(result)
+    assert "Quote budget ₹100.00" in str(result)
+
+
+def test_demo_loopback_page_uses_configured_origin_without_relaxing_post_checks(monkeypatch):
+    from supplypulse.dashboard.app import app
+
+    monkeypatch.setenv("ENVIRONMENT", "demo")
+    monkeypatch.setenv("PUBLIC_BASE_URL", "http://localhost:8050")
+    client = app.server.test_client()
+    alias = "http://127.0.0.1:8050"
+    path = "/app/scenarios?component_id=C1&warehouse_id=W1"
+    response = client.get(path, base_url=alias, headers={"Accept": "text/html"})
+    assert response.status_code == 302
+    assert response.location == "http://localhost:8050" + path
+    assert client.post("/_dash-update-component", base_url=alias, headers={"Origin": alias}).status_code == 403
+    monkeypatch.setenv("ENVIRONMENT", "production")
+    assert client.get(path, base_url=alias, headers={"Accept": "text/html"}).status_code != 302
+
+
 def test_readiness_requires_both_pipeline_outputs(monkeypatch):
     from supplypulse.api import main
     for suppliers, stockpoints in [(False, False), (True, False), (False, True)]:

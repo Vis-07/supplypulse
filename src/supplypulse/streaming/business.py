@@ -28,11 +28,31 @@ class Settings(BaseModel):
 
 
 def setup(c):
+    # Recurring scheduler runs must not take an exclusive table lock while queue()
+    # owns the control row and is about to read events. Callers serialize setup.
+    ready = c.scalar(text("""
+        SELECT to_regclass('serving.business_control') IS NOT NULL
+          AND to_regclass('serving.schedule_runs') IS NOT NULL
+          AND to_regclass('serving.business_created') IS NOT NULL
+          AND EXISTS (SELECT FROM pg_attribute
+                      WHERE attrelid=to_regclass('serving.business_events')
+                        AND attname='changes' AND NOT attisdropped)
+    """))
+    if ready and c.scalar(text("SELECT EXISTS (SELECT FROM serving.business_control WHERE id=1)")):
+        return
+    # On upgrade, acquire the control row before modifying the events table.
     c.execute(
         text("""CREATE TABLE IF NOT EXISTS serving.business_control(
       id int primary key check(id=1), config jsonb not null, due timestamptz default now(),
-      heartbeat timestamptz, changed_by text);
-      CREATE TABLE IF NOT EXISTS serving.business_events(
+      heartbeat timestamptz, changed_by text)""")
+    )
+    c.execute(
+        text("INSERT INTO serving.business_control(id,config) VALUES(1,cast(:v as jsonb)) ON CONFLICT DO NOTHING"),
+        {"v": Settings().model_dump_json()},
+    )
+    c.execute(text("SELECT id FROM serving.business_control WHERE id=1 FOR UPDATE"))
+    c.execute(
+        text("""CREATE TABLE IF NOT EXISTS serving.business_events(
       id uuid primary key, created timestamptz default now(), day date not null,
       command jsonb not null, state text default 'pending', touched timestamptz default now(),
       note text, attempts int default 0);
@@ -40,10 +60,6 @@ def setup(c):
       CREATE INDEX IF NOT EXISTS business_created ON serving.business_events(created DESC);
       CREATE TABLE IF NOT EXISTS serving.schedule_runs(
       job text primary key, started timestamptz, finished timestamptz, result text)""")
-    )
-    c.execute(
-        text("INSERT INTO serving.business_control(id,config) VALUES(1,cast(:v as jsonb)) ON CONFLICT DO NOTHING"),
-        {"v": Settings().model_dump_json()},
     )
 
 

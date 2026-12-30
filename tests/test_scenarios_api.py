@@ -66,9 +66,25 @@ def test_human_in_the_loop_requires_confirmation(client):
     unpriced = next((a for a in alerts if not has_recommendation(a)), None)
     if unpriced:
         assert client.post(f"/v1/alerts/{unpriced['alert_id']}/approve-action", json=body).status_code == 422
-    aid = next(a["alert_id"] for a in alerts if has_recommendation(a))
+    alert = next(a for a in alerts if has_recommendation(a))
+    aid = alert["alert_id"]
+    evidence = client.get(f"/v1/alerts/{aid}/evidence", params={"include_current": True})
+    assert evidence.status_code == 200
+    alert = evidence.json()["alert"]
+    if alert.get("estimate_id"):
+        body["estimate_id"] = alert["estimate_id"]
+    selected = next(o for o in alert["prescriptive_action_options"] if o.get("is_recommended")
+                    and o.get("estimated_cost") is not None and o.get("feasibility") != "unavailable")
     assert client.post(f"/v1/alerts/{aid}/acknowledge", json={"user": "tester", "confirm": False}).status_code == 400
-    assert client.post(f"/v1/alerts/{aid}/approve-action", json=body).json()["executed_by_system"] is False
+    response = client.post(f"/v1/alerts/{aid}/approve-action", json=body)
+    if (selected.get("quote_id") or "").startswith("SIMQ-") and selected["action_type"] in {
+        "switch_backup_supplier", "transfer_buffer_stock"
+    }:
+        assert response.status_code == 409
+        assert "planner proposal" in response.json()["detail"]
+    else:
+        assert response.status_code == 200, response.text
+        assert response.json()["executed_by_system"] is False
 
 
 def test_simulate_input_validation(client):

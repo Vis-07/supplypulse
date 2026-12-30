@@ -5,6 +5,13 @@ x-watch: &watch
   volumes:
     - ./src:/app/src:ro
 services:
+  # The workspace workers restart with Docker Desktop. Bring their dependencies back too.
+  postgres:
+    restart: unless-stopped
+  kafka:
+    restart: unless-stopped
+  mailhog:
+    restart: unless-stopped
   api:
     <<: *watch
     environment:

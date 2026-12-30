@@ -111,7 +111,7 @@ def test_scenario_preset_uses_the_catalog_that_supplied_the_button(monkeypatch):
     catalog = {"local_test": {"scope": "component", "component_id": "C17", "warehouse_id": "W02", "delay_days": 9}}
     monkeypatch.setattr(app, "callback_context", SimpleNamespace(triggered_id={"type": "scenario-preset", "key": "local_test"}))
     values = app.load_scenario_preset([1], catalog)
-    assert (values[0], values[4], values[5], values[-1]) == ("component", "C17", 9, "W02")
+    assert (values[0], values[4], values[5], values[-2], values[-1]) == ("component", "C17", 9, "W02", None)
     for preset in main.scenario_presets()["presets"].values():
         values = preset["params"]
         if values.get("region_filter"):

@@ -16,6 +16,7 @@ import threading
 import time
 from contextlib import asynccontextmanager
 from datetime import date
+from decimal import Decimal
 from typing import Any, Generic, Literal, TypeVar
 
 import numpy as np
@@ -341,12 +342,16 @@ def latest(table: str, col: str = "as_of_date"):
     return df.d[0]
 
 
-def scenario_data():
+def scenario_data(offer_point=None):
+    from supplypulse.risk.response_options import current_offers
     from supplypulse.risk.scenarios import ScenarioData
     # Even the packaged sample accepts deliveries and warehouse imports.
     # Read one consistent snapshot per run, including changes from other workers.
     with ENG.connect().execution_options(isolation_level="REPEATABLE READ") as tx:
-        return ScenarioData(tx)
+        sd = ScenarioData(tx)
+        if offer_point:
+            sd.offers = current_offers(tx, sd.asof.date(), *offer_point)
+        return sd
 
 
 # ------------------------------------------------------------------ Pydantic Response Models
@@ -487,6 +492,19 @@ class ScenarioRequest(BaseModel):
     include_comparison: bool = False
     save: bool = False
     user: str = "api"
+
+
+class PortfolioRequest(BaseModel):
+    budget_inr: Decimal = Field(ge=0, le=10**12, decimal_places=2, allow_inf_nan=False)
+    delay_days: int = Field(default=14, ge=0, le=90)
+
+
+class ComparisonRequest(ScenarioRequest):
+    compare_offers: bool = False
+    budget_inr: float | None = Field(None, ge=0, le=1e15, allow_inf_nan=False)
+    response_cost_inr: float | None = Field(
+        None, ge=0, le=1e15, allow_inf_nan=False, description="Incremental cost in INR for the entire response."
+    )
 
 
 class MCRequest(ScenarioRequest):
@@ -1918,7 +1936,7 @@ def compare_scenarios_endpoint(req: CompareScenariosRequest, auth_user: UserCont
 
 @v1_router.post("/simulate")
 @v1_router.post("/scenarios/simulate", include_in_schema=False)
-def simulate(req: ScenarioRequest, auth_user: UserContext = Depends(require_permission("scenarios.run"))):
+def simulate(req: ComparisonRequest, auth_user: UserContext = Depends(require_permission("scenarios.run"))):
     from supplypulse.risk.scenarios import Params, run_scenario
     if req.scope == "supplier" and not req.supplier_id:
         raise HTTPException(422, "supplier_id is required for a supplier scenario")
@@ -1929,7 +1947,32 @@ def simulate(req: ScenarioRequest, auth_user: UserContext = Depends(require_perm
         d["region_filter"] = "ALL"
     save, user = d.pop("save"), d.pop("user")
     comparison = {"include_comparison": True} if d.pop("include_comparison", False) else {}
-    return safe(run_scenario(Params.from_dict(d), scenario_data(), save=save, user=auth_user.user or user, **comparison))
+    cost = d.pop("response_cost_inr", None)
+    if cost is not None:
+        comparison.update(include_comparison=True, response_cost_inr=cost)
+    budget = d.pop("budget_inr", None)
+    if d.pop("compare_offers", False) or budget is not None:
+        if req.scope != "component" or not req.component_id or not req.warehouse_id:
+            raise HTTPException(422, "Quote comparison requires one component and warehouse")
+        comparison.update(include_comparison=True, compare_offers=True, budget_inr=budget)
+        sd = scenario_data((req.component_id, req.warehouse_id))
+    else:
+        sd = scenario_data()
+    return safe(run_scenario(Params.from_dict(d), sd, save=save, user=auth_user.user or user, **comparison))
+
+
+@v1_router.post("/scenarios/portfolio")
+def portfolio_plan(req: PortfolioRequest, auth_user: UserContext = Depends(require_permission("scenarios.run"))):
+    from supplypulse.risk.portfolio import plan
+
+    with ENG.connect().execution_options(isolation_level="REPEATABLE READ") as conn:
+        conn.execute(text("SET TRANSACTION READ ONLY"))
+        try:
+            return safe(plan(conn, req.budget_inr, req.delay_days))
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+        except RuntimeError as exc:
+            raise HTTPException(503, "Could not verify a portfolio plan. Try again later.") from exc
 
 
 @v1_router.post("/simulate/montecarlo")

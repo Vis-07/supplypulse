@@ -8,6 +8,62 @@ from supplypulse.dashboard.planning import fmt, grid, pct
 from supplypulse.formatting import inr
 from supplypulse.risk.prescriptive import METHOD, NO_COSTED_OPTION, TITLES
 
+
+def portfolio_table(result):
+    selected = result["selected"]
+    rows = [[p["component_id"], p["warehouse_id"], TITLES[p["action_type"]], p["source_id"],
+             p["quantity"], p["arrival"], f"₹{p['cost_inr']:,.2f}", f"₹{p.get('donor_cost_inr', 0):,.2f}",
+             f"₹{p['net_inr']:,.2f}", p["quote_id"]] for p in selected]
+    empty = ("No eligible quotes for this snapshot." if not result["eligible_quotes"]
+             else "No available package improves net value within this budget.")
+    return html.Div([
+        html.P(f"{result['as_of']} · {result['stockpoints']} stockpoints · {result['delay_days']} days of delay · "
+               f"₹{result['budget_inr']:,.2f} shared budget"),
+        html.P("Includes synthetic quotes.") if result["simulation_quotes"] else None,
+        html.Strong(f"Spend ₹{result['spend_inr']:,.2f} · Remaining ₹{result['remaining_inr']:,.2f} · "
+                    f"Modeled net value ₹{result['modeled_net_inr']:,.2f}"),
+        grid(["Component", "Warehouse", "Action", "Source", "Units", "Arrival", "Spend",
+              "Donor shortage cost", "Net value", "Quote"], rows) if rows else html.P(empty),
+        html.P("The plan selects among fixed quantities sized separately for each quote. "
+               "A component at a warehouse can participate only once, including as a donor. "
+               "Net value deducts spending and expected donor shortage costs. Nothing is reserved or dispatched."),
+    ])
+
+
+def offer_table(result):
+    comparison = result.get("offer_comparison")
+    if not comparison:
+        return None
+    if comparison.get("reason"):
+        return html.P("Quote comparison unavailable. " + comparison["reason"], role="alert")
+    rows = []
+    for item in comparison["options"]:
+        kind = item["action_type"]
+        label = TITLES.get(kind, "Extra buffer")
+        source = " / ".join(filter(None, [item.get("quote_id"), item.get("source_id")]))
+        rows.append([label, source or "—", item.get("arrival", "—"), item.get("quantity", "—"),
+                     item.get("units_avoided", "—"),
+                     *[f"₹{item[k]:,.2f}" if k in item else "—" for k in ("cost_inr", "net_inr")],
+                     item.get("reason", item["status"])])
+    if comparison["quote_id"]:
+        message = f"Highest modeled net value · {comparison['quote_id']}"
+    elif any(row["status"] == "conditional" for row in comparison["options"]):
+        message = "No quoted action improves modeled net value over doing nothing."
+    else:
+        message = "No eligible quote covers a preventable shortage within these limits."
+    synthetic = any((item.get("quote_id") or "").startswith("SIMQ-") for item in comparison["options"])
+    budget = comparison["budget_inr"]
+    return html.Section([
+        html.H3("30-day quote comparison"), html.Strong(message),
+        html.P("SIMQ quotes use synthetic prices and capacity.") if synthetic else None,
+        html.P(f"Quote budget ₹{budget:,.2f}" if budget is not None else "No quote budget set."),
+        html.P("Each quote is evaluated separately against the same disruption before manual mitigation. "
+               "Net value uses component cost less extra spending and assumes delivery as quoted. "
+               "No inventory or funds are reserved."),
+        grid(["Action", "Quote / source", "Arrival", "Units", "Shortage avoided (units)", "Spend", "Net", "Status"], rows),
+    ], className="planner-panel")
+
+
 HISTORICAL_ASSUMPTIONS = {
     "air_expedite": ("Transit reduced by 10–14 days", "Confirm carrier capacity and cutoff"),
     "switch_backup_supplier": ("Backup lead time of 5–7 days", "Confirm qualification, MOQ and capacity"),
@@ -294,6 +350,34 @@ def scenario_receipt_coverage(coverage):
                            f'Records with unknown quantity {coverage["unknown_quantity_records"]:,}. '
                            "The simulation excludes receipts missing an arrival date or quantity.")
     return html.P([html.Strong("Receipt coverage. "), detail], id="scenario-receipt-coverage")
+
+
+def scenario_economics(result):
+    e = result.get("response_economics")
+    if not e:
+        return None
+    margin = e["modeled_margin_inr"]
+    avoided = e["shortage_value_avoided_inr"]
+    if margin is None:
+        verdict = "Enter the total extra cost and compare again to estimate the margin."
+    elif margin == 0:
+        verdict = "The response breaks even at the modeled component values."
+    elif margin > 0:
+        verdict = f"Modeled reduction exceeds spending by {inr(margin, 2)}."
+    else:
+        verdict = f"Modeled shortfall after spending is {inr(-margin, 2)}."
+    return html.Section([
+        html.H4("Response cost over 30 days"),
+        html.P("Against the disruption alone, expected shortage value "
+               + (f"falls by {inr(avoided, 2)}." if avoided > 0 else
+                  f"rises by {inr(-avoided, 2)}." if avoided < 0 else "stays the same.")),
+        html.P(f"Extra spending entered for this scope is {inr(e['response_cost_inr'], 2)}.")
+        if margin is not None else None,
+        html.Strong(verdict),
+        html.P("This estimate uses component costs. Actual savings depend on lost sales, downtime and execution costs."),
+        html.P("Some inbound records were omitted. Verify receipt dates and quantities before acting.")
+        if (result.get("receipt_coverage") or {}).get("omitted_records") else None,
+    ], className="planner-panel", id="scenario-economics")
 
 
 def scenario_table(result):

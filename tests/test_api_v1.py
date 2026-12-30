@@ -341,7 +341,39 @@ def test_erp_ingestion_webhook_rbac_and_execution(db_ready):
         conn.close()
 
 
-def test_webhook_audit_failure_blocks_acknowledgment(db_ready):
+@pytest.fixture
+def batch_webhook(monkeypatch):
+    """Exercise the batch loader whose registry and in-flight guard these tests instrument."""
+    monkeypatch.setenv("CONTINUOUS_ENABLED", "false")
+
+
+@pytest.mark.parametrize("status,code", [("invalid", 422), ("duplicate", 200), ("imported", 200)])
+def test_continuous_webhook_uses_warehouse_import(monkeypatch, status, code):
+    from fastapi.testclient import TestClient
+
+    from supplypulse.api import main, warehouse_files
+    from supplypulse.streaming import erp
+
+    calls = []
+
+    def warehouse_import(entity, mode, file, user, invalidate):
+        calls.append((entity, mode, user.role))
+        return dict(status=status, errors=["invalid row"], added=int(status == "imported"),
+                    updated=0, duplicates=int(status == "duplicate"), batch_id="test-batch")
+
+    monkeypatch.setattr(erp, "active", lambda: True)
+    monkeypatch.setattr(warehouse_files, "import_batch", warehouse_import)
+    monkeypatch.setitem(main.app.dependency_overrides, main.get_current_user,
+                        lambda: main.UserContext(user="webhook-test", role="planner"))
+    response = TestClient(main.app).post("/v1/ingest/erp/suppliers", json=[{"supplier_id": "S1"}])
+    assert response.status_code == code
+    assert calls == [("suppliers", "save", "planner")]
+    if code == 200:
+        assert response.json()["status"] == ("success" if status == "imported" else "duplicate")
+        assert response.json()["duplicate_count"] == int(status == "duplicate")
+
+
+def test_webhook_audit_failure_blocks_acknowledgment(db_ready, batch_webhook):
     """Verify that if recording into erp_ingestion_registry fails, webhook does NOT acknowledge success."""
     from unittest.mock import patch
 
@@ -367,7 +399,7 @@ def test_webhook_audit_failure_blocks_acknowledgment(db_ready):
         assert "Ingestion audit error" in resp.json()["detail"]
 
 
-def test_webhook_database_write_error_records_failed_status(db_ready):
+def test_webhook_database_write_error_records_failed_status(db_ready, batch_webhook):
     """Verify that a database write exception records FAILED in erp_ingestion_registry using an independent transaction."""
     from unittest.mock import patch
 
@@ -433,7 +465,7 @@ def test_argon2id_minimum_parameter_enforcement():
     assert "time cost" in str(exc_info.value).lower()
 
 
-def test_webhook_deterministic_checksum_and_idempotency(db_ready):
+def test_webhook_deterministic_checksum_and_idempotency(db_ready, batch_webhook):
     """Verify that identical webhook payloads generate identical checksums and return already_ingested on resubmission."""
     import uuid
 
@@ -503,7 +535,7 @@ def test_webhook_deterministic_checksum_and_idempotency(db_ready):
         conn.close()
 
 
-def test_webhook_concurrent_inflight_conflict():
+def test_webhook_concurrent_inflight_conflict(batch_webhook):
     """Verify that concurrent duplicate requests for the same payload are rejected with 409 Conflict."""
     import hashlib
     import json
@@ -543,7 +575,7 @@ def test_webhook_concurrent_inflight_conflict():
             api_main._inflight_webhooks.discard(inflight_key)
 
 
-def test_webhook_cross_entity_idempotency_isolation(db_ready):
+def test_webhook_cross_entity_idempotency_isolation(db_ready, batch_webhook):
     """Verify that identical record payloads across different entity types are isolated and not blocked by cross-entity idempotency."""
     import uuid
 
@@ -636,7 +668,7 @@ def test_webhook_cross_entity_idempotency_isolation(db_ready):
     assert data4["batch_id"] == ord_batch_id
 
 
-def test_webhook_idempotency_lookup_failure_fails_closed(db_ready):
+def test_webhook_idempotency_lookup_failure_fails_closed(db_ready, batch_webhook):
     """Verify that if querying the idempotency registry fails, the webhook fails closed (HTTP 500) rather than processing duplicates."""
     from unittest.mock import patch
 

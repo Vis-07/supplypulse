@@ -21,7 +21,7 @@ import secrets
 from datetime import timedelta
 from time import monotonic
 from typing import Any
-from urllib.parse import parse_qs
+from urllib.parse import parse_qs, urlsplit
 
 import numpy as np
 import pandas as pd
@@ -29,7 +29,7 @@ import plotly.express as px
 import plotly.graph_objects as go
 import requests
 from dash import ALL, MATCH, Dash, Input, Output, Patch, State, callback_context, dash_table, dcc, html, no_update, set_props
-from flask import abort, has_request_context, request, session
+from flask import abort, has_request_context, redirect, request, session
 from plotly.utils import PlotlyJSONEncoder
 
 from supplypulse.dashboard import case_updates, inbox, live, planning, proposals, stream, warehouse_work
@@ -38,7 +38,10 @@ from supplypulse.dashboard.decision_view import (
     compare_actions,
     counterfactual_details,
     drivers_figure,
+    offer_table,
     order_evidence,
+    portfolio_table,
+    scenario_economics,
     scenario_receipt_coverage,
     scenario_table,
 )
@@ -941,13 +944,31 @@ def page_scenario(user_prof: dict):
                     number("Demand change (%)", "sc-dem", 0)], className="ops-scenario-fields")]),
                 html.Section([html.H3("Mitigation"), html.Div([
                     number("Expedite (days)", "sc-exp", 0), number("Bridging order (days of demand)", "sc-bridge", 0),
-                    number("Bridge lead time (days)", "sc-bl", 12), number("Extra buffer (days)", "sc-buf", 0)],
+                    number("Bridge lead time (days)", "sc-bl", 12), number("Extra buffer (days)", "sc-buf", 0),
+                    planning.field("Total extra cost (INR)", dcc.Input(id="sc-cost", type="number", min=0,
+                                                                     step=0.01, placeholder="Optional"))],
                          className="ops-scenario-fields")]),
             ], className="planner-assumptions"),
+            planning.field("Quote budget (INR)", dcc.Input(id="sc-budget", type="number", min=0,
+                                                          step=0.01, placeholder="Optional")),
+            html.P("Choose one component and warehouse to compare dated quotes. The budget limits quotes only."),
             html.Button("Compare scenarios", id="btn-sim", n_clicks=0, className="sp-btn sp-btn-primary"),
         ], className="planner-panel"),
         dcc.Store(id="scenario-live"),
         dcc.Loading(html.Div(id="sc-result")),
+        html.Section([
+            html.H3("Shared budget across warehouses"),
+            html.P("Compare one delay across all components and warehouses over 30 days. "
+                   "This calculation uses the two fields below, independently of the scenario above."),
+            html.Div([
+                planning.field("Shared budget (INR)", dcc.Input(id="portfolio-budget", type="number",
+                                                             min=0, step=0.01, placeholder="Required")),
+                planning.field("Delay (days)", dcc.Input(id="portfolio-delay", type="number",
+                                                         min=0, max=90, step=1, value=14)),
+            ], className="ops-scenario-fields"),
+            html.Button("Allocate budget", id="btn-portfolio", n_clicks=0, className="sp-btn sp-btn-primary"),
+            dcc.Loading(html.Div(id="portfolio-result")),
+        ], className="planner-panel"),
     ], className="planner-workspace planner-scenario")
 
 
@@ -1470,9 +1491,17 @@ def selected_map_marker(click_data):
 
 @app.server.before_request
 def protect_browser_mutations():
+    expected = os.getenv("PUBLIC_BASE_URL", "http://localhost:8050").rstrip("/")
+    # Use one session origin for local demo pages before Dash sends its first POST.
+    if (request.method == "GET" and os.getenv("ENVIRONMENT") == "demo"
+            and "text/html" in request.headers.get("Accept", "")):
+        target = urlsplit(expected)
+        current = urlsplit(request.host_url)
+        if (target.scheme == current.scheme == "http" and target.port == current.port
+                and {target.hostname, current.hostname} == {"localhost", "127.0.0.1"}):
+            return redirect(expected + request.full_path.removesuffix("?"))
     if request.method not in ("GET", "HEAD", "OPTIONS"):
         origin = request.headers.get("Origin")
-        expected = os.getenv("PUBLIC_BASE_URL", "http://localhost:8050").rstrip("/")
         if (origin and origin != expected) or (not origin and os.getenv("ENVIRONMENT") == "production"):
             abort(403)
 
@@ -2187,6 +2216,7 @@ def execute_human_action(n, pend, note, refresh_cnt):
     Output("sc-bl", "value"),
     Output("sc-buf", "value"),
     Output("sc-wh", "value"),
+    Output("sc-cost", "value"),
     Input({"type": "scenario-preset", "key": ALL}, "n_clicks"),
     State("scenario-preset-params", "data"),
     prevent_initial_call=True,
@@ -2194,12 +2224,30 @@ def execute_human_action(n, pend, note, refresh_cnt):
 def load_scenario_preset(clicks, catalog):
     triggered = callback_context.triggered_id
     if not any(clicks or []) or not isinstance(triggered, dict) or triggered.get("key") not in (catalog or {}):
-        return (no_update,) * 13
+        return (no_update,) * 14
     p = catalog[triggered["key"]]
     return (p["scope"], p.get("supplier_id", no_update), p.get("region_filter", "ALL"), p.get("criticality_filter", ""),
             p.get("component_id"), p.get("delay_days", 0), p.get("outage_days", 0), p.get("demand_change_pct", 0),
             p.get("expedite_days", 0), p.get("bridge_days", 0), p.get("bridge_lead_days", 12), p.get("buffer_days", 0),
-            p.get("warehouse_id"))
+            p.get("warehouse_id"), None)
+
+
+@app.callback(
+    Output("portfolio-result", "children"),
+    Input("btn-portfolio", "n_clicks"),
+    State("portfolio-budget", "value"), State("portfolio-delay", "value"),
+    running=[(Output("btn-portfolio", "disabled"), True, False)],
+    prevent_initial_call=True,
+)
+def allocate_budget(n, budget, delay):
+    if not n:
+        return no_update
+    if budget is None or not 0 <= budget <= 10**12:
+        return html.P("Enter a non-negative shared budget up to ₹1 trillion.", role="alert")
+    if delay is None or not 0 <= delay <= 90 or delay != int(delay):
+        return html.P("Enter a whole delay from 0 to 90 days.", role="alert")
+    result = api("/v1/scenarios/portfolio", "post", json=dict(budget_inr=budget, delay_days=delay))
+    return err(result) if failed(result) else portfolio_table(result)
 
 
 @app.callback(
@@ -2218,6 +2266,8 @@ def load_scenario_preset(clicks, catalog):
     State("sc-bl", "value"),
     State("sc-buf", "value"),
     State("sc-wh", "value"),
+    State("sc-cost", "value"),
+    State("sc-budget", "value"),
     running=[(Output("btn-sim", "disabled"), True, False),
              (Output("btn-sim", "children"), "Simulating…", "Compare scenarios")],
     prevent_initial_call=True,
@@ -2226,7 +2276,8 @@ def refresh_scenario(n, version, *values):
     return run_interactive_simulation(n, *values) if n else no_update
 
 
-def run_interactive_simulation(n, scope, sup, region, crit, comp, delay, out, dem, exp, bridge, bl, buf, warehouse=None):
+def run_interactive_simulation(n, scope, sup, region, crit, comp, delay, out, dem, exp, bridge, bl, buf,
+                               warehouse=None, cost=None, budget=None):
     started = monotonic()
     for label, value, lower, upper in [
         ("Delay", delay, 0, 90), ("Outage", out, 0, 90), ("Demand change (%)", dem, -80, 300),
@@ -2253,6 +2304,18 @@ def run_interactive_simulation(n, scope, sup, region, crit, comp, delay, out, de
         buffer_days=buf or 0,
         n_sims=800,
     )
+    if cost is not None:
+        if not 0 <= cost <= 1e15:
+            return html.P("Enter a valid non-negative total response cost.", role="alert")
+        body["response_cost_inr"] = cost
+    if body["component_id"] and body["warehouse_id"]:
+        body["compare_offers"] = True
+        if budget is not None:
+            if not 0 <= budget <= 1e15:
+                return html.P("Enter a valid non-negative quote budget.", role="alert")
+            body["budget_inr"] = budget
+    elif budget is not None:
+        return html.P("Choose one component and warehouse or clear the quote budget.", role="alert")
     r = api("/v1/simulate", "post", json=body)
     if failed(r):
         return html.Div([err(r), html.P("Review the scope and inputs, then choose Compare scenarios to retry.")], role="alert")
@@ -2271,10 +2334,12 @@ def run_interactive_simulation(n, scope, sup, region, crit, comp, delay, out, de
         html.P(f'Data as of {r["as_of_date"]} · {count} stockpoint{"s" if count != 1 else ""} · {r["params"]["n_sims"]:,} iterations per stockpoint · '
                f'Seed {r["params"]["seed"]} · {monotonic() - started:.1f} seconds'),
         scenario_table(r),
+        scenario_economics(r),
+        offer_table(r),
         receipt_coverage,
         html.P("Baseline uses the current inbound plan. Disruption applies the stress inputs. Mitigation also applies the proposed response."),
         html.P("Each estimate is conditional on demand, arrival timing and available supply. Shortage value is expected units short "
-               "multiplied by component unit cost. Intervention spending is excluded."),
+               "multiplied by component unit cost. The table excludes response spending."),
     ], className="sp-card")
 
 
