@@ -11,16 +11,21 @@ WORKDIR /opt/airflow/app
 COPY --chown=airflow:root pyproject.toml ./
 COPY --chown=airflow:root src ./src
 COPY --chown=airflow:root sql ./sql
+COPY --chown=airflow:root scripts/verify_pillow_source.py ./scripts/
 
 # Install SupplyPulse inside a writable venv under /opt/airflow and verify both Python environments.
 # Base Airflow image sets PIP_USER=true, so unset/override PIP_USER when installing inside the venv.
 RUN PIP_USER=false python -m venv /opt/airflow/supplypulse-venv && \
     PIP_USER=false /opt/airflow/supplypulse-venv/bin/pip install --no-cache-dir --upgrade pip && \
-    PIP_USER=false /opt/airflow/supplypulse-venv/bin/pip install --no-cache-dir -e . && \
-    /opt/airflow/supplypulse-venv/bin/pip check && \
-    pip check
+    PIP_USER=false /opt/airflow/supplypulse-venv/bin/pip install --no-cache-dir -e .
+
+# Keep editable build metadata off Airflow's shared source path. The virtual
+# environment retains its installed distribution and points at the live code.
+RUN if test -d src/supplypulse.egg-info; then mv src/supplypulse.egg-info /tmp/build-supplypulse.egg-info; fi
 
 WORKDIR /opt/airflow
 ENV SUPPLYPULSE_PYTHON="/opt/airflow/supplypulse-venv/bin/python"
 ENV PYTHONPATH="/opt/airflow/app/src"
+RUN "$SUPPLYPULSE_PYTHON" /opt/airflow/app/scripts/verify_pillow_source.py --installed && \
+    "$SUPPLYPULSE_PYTHON" -m pip check && pip check
 

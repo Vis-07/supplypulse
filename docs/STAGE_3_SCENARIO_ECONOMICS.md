@@ -18,7 +18,24 @@ The model compares doing nothing, air freight, a backup supplier and donor stock
 
 For each quote, the model chooses a whole quantity within capacity and budget. It maximizes the mean shortage reduction valued at component unit cost, less fixed and per-unit charges. Each additional unit can prevent at most as much shortage as the preceding unit, so the search stops where marginal value falls to the premium. Equal net value favors lower spend and then no action. Missing receipt details or an invalid component cost block ranking. Check the reasons for unavailable quotes before interpreting a no-action result.
 
-This calculation covers one action for one component at one warehouse. It does not allocate a shared budget across warehouses. Quotes beginning with `SIMQ-` use simulated prices and capacity. Confirm current terms with the source before acting.
+The quote comparison covers one action for one component at one warehouse. Quotes beginning with `SIMQ-` use simulated prices and capacity. Confirm current terms with the source before acting.
+
+## Sharing a budget across warehouses
+
+In **Scenario Lab**, open **Shared budget across warehouses**, enter a total INR budget and a delay of 0–90 whole days, then choose **Allocate budget**. This panel uses all inventory locations and its own delay. The single-scenario controls above it have no effect here. Planners can also send `{"budget_inr":50000,"delay_days":14}` to `POST /v1/scenarios/portfolio`.
+
+Each quote contributes one quantity chosen by the single-location model with the full budget as its upper limit. The optimizer chooses a subset of those fixed packages to maximize total modeled net value over 30 days. It can leave money unspent. A smaller quantity on one quote might improve the overall outcome, so the result is optimal only among the evaluated packages.
+
+- One component at a warehouse can be a recipient or donor at most once. Transfers assume immediate release and deduct the donor's additional expected shortage value.
+- Backup quotes for the same component and supplier share the smallest available capacity among the profitable packages in that group. This is a conservative limit. Air capacity is specific to each quoted lot.
+- The model uses 800 simulations per stockpoint with seed 7. It checks the spending limit in paise. It makes no reservations. Recheck inventory, capacity and current prices before acting.
+- Missing receipt details or invalid component costs stop the calculation. Zero eligible quotes indicates a coverage gap. It does not establish that no intervention is needed.
+
+To run the same read-only calculation on the provisioned local synthetic factory, use
+
+```powershell
+docker exec -e OPERATING_MODE=real -e POSTGRES_DB=supplypulse_demo_streamlive supplypulse-api python -B -m supplypulse.risk.portfolio --budget-inr 50000 --delay-days 14
+```
 
 ## Snapshot check
 

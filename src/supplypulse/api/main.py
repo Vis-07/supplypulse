@@ -16,6 +16,7 @@ import threading
 import time
 from contextlib import asynccontextmanager
 from datetime import date
+from decimal import Decimal
 from typing import Any, Generic, Literal, TypeVar
 
 import numpy as np
@@ -491,6 +492,11 @@ class ScenarioRequest(BaseModel):
     include_comparison: bool = False
     save: bool = False
     user: str = "api"
+
+
+class PortfolioRequest(BaseModel):
+    budget_inr: Decimal = Field(ge=0, le=10**12, decimal_places=2, allow_inf_nan=False)
+    delay_days: int = Field(default=14, ge=0, le=90)
 
 
 class ComparisonRequest(ScenarioRequest):
@@ -1953,6 +1959,20 @@ def simulate(req: ComparisonRequest, auth_user: UserContext = Depends(require_pe
     else:
         sd = scenario_data()
     return safe(run_scenario(Params.from_dict(d), sd, save=save, user=auth_user.user or user, **comparison))
+
+
+@v1_router.post("/scenarios/portfolio")
+def portfolio_plan(req: PortfolioRequest, auth_user: UserContext = Depends(require_permission("scenarios.run"))):
+    from supplypulse.risk.portfolio import plan
+
+    with ENG.connect().execution_options(isolation_level="REPEATABLE READ") as conn:
+        conn.execute(text("SET TRANSACTION READ ONLY"))
+        try:
+            return safe(plan(conn, req.budget_inr, req.delay_days))
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+        except RuntimeError as exc:
+            raise HTTPException(503, "Could not verify a portfolio plan. Try again later.") from exc
 
 
 @v1_router.post("/simulate/montecarlo")

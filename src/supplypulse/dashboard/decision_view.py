@@ -9,6 +9,27 @@ from supplypulse.formatting import inr
 from supplypulse.risk.prescriptive import METHOD, NO_COSTED_OPTION, TITLES
 
 
+def portfolio_table(result):
+    selected = result["selected"]
+    rows = [[p["component_id"], p["warehouse_id"], TITLES[p["action_type"]], p["source_id"],
+             p["quantity"], p["arrival"], f"₹{p['cost_inr']:,.2f}", f"₹{p.get('donor_cost_inr', 0):,.2f}",
+             f"₹{p['net_inr']:,.2f}", p["quote_id"]] for p in selected]
+    empty = ("No eligible quotes for this snapshot." if not result["eligible_quotes"]
+             else "No available package improves net value within this budget.")
+    return html.Div([
+        html.P(f"{result['as_of']} · {result['stockpoints']} stockpoints · {result['delay_days']} days of delay · "
+               f"₹{result['budget_inr']:,.2f} shared budget"),
+        html.P("Includes synthetic quotes.") if result["simulation_quotes"] else None,
+        html.Strong(f"Spend ₹{result['spend_inr']:,.2f} · Remaining ₹{result['remaining_inr']:,.2f} · "
+                    f"Modeled net value ₹{result['modeled_net_inr']:,.2f}"),
+        grid(["Component", "Warehouse", "Action", "Source", "Units", "Arrival", "Spend",
+              "Donor shortage cost", "Net value", "Quote"], rows) if rows else html.P(empty),
+        html.P("The plan selects among fixed quantities sized separately for each quote. "
+               "A component at a warehouse can participate only once, including as a donor. "
+               "Net value deducts spending and expected donor shortage costs. Nothing is reserved or dispatched."),
+    ])
+
+
 def offer_table(result):
     comparison = result.get("offer_comparison")
     if not comparison:

@@ -40,6 +40,7 @@ from supplypulse.dashboard.decision_view import (
     drivers_figure,
     offer_table,
     order_evidence,
+    portfolio_table,
     scenario_economics,
     scenario_receipt_coverage,
     scenario_table,
@@ -955,6 +956,19 @@ def page_scenario(user_prof: dict):
         ], className="planner-panel"),
         dcc.Store(id="scenario-live"),
         dcc.Loading(html.Div(id="sc-result")),
+        html.Section([
+            html.H3("Shared budget across warehouses"),
+            html.P("Compare one delay across all components and warehouses over 30 days. "
+                   "This calculation uses the two fields below, independently of the scenario above."),
+            html.Div([
+                planning.field("Shared budget (INR)", dcc.Input(id="portfolio-budget", type="number",
+                                                             min=0, step=0.01, placeholder="Required")),
+                planning.field("Delay (days)", dcc.Input(id="portfolio-delay", type="number",
+                                                         min=0, max=90, step=1, value=14)),
+            ], className="ops-scenario-fields"),
+            html.Button("Allocate budget", id="btn-portfolio", n_clicks=0, className="sp-btn sp-btn-primary"),
+            dcc.Loading(html.Div(id="portfolio-result")),
+        ], className="planner-panel"),
     ], className="planner-workspace planner-scenario")
 
 
@@ -2216,6 +2230,24 @@ def load_scenario_preset(clicks, catalog):
             p.get("component_id"), p.get("delay_days", 0), p.get("outage_days", 0), p.get("demand_change_pct", 0),
             p.get("expedite_days", 0), p.get("bridge_days", 0), p.get("bridge_lead_days", 12), p.get("buffer_days", 0),
             p.get("warehouse_id"), None)
+
+
+@app.callback(
+    Output("portfolio-result", "children"),
+    Input("btn-portfolio", "n_clicks"),
+    State("portfolio-budget", "value"), State("portfolio-delay", "value"),
+    running=[(Output("btn-portfolio", "disabled"), True, False)],
+    prevent_initial_call=True,
+)
+def allocate_budget(n, budget, delay):
+    if not n:
+        return no_update
+    if budget is None or not 0 <= budget <= 10**12:
+        return html.P("Enter a non-negative shared budget up to ₹1 trillion.", role="alert")
+    if delay is None or not 0 <= delay <= 90 or delay != int(delay):
+        return html.P("Enter a whole delay from 0 to 90 days.", role="alert")
+    result = api("/v1/scenarios/portfolio", "post", json=dict(budget_inr=budget, delay_days=delay))
+    return err(result) if failed(result) else portfolio_table(result)
 
 
 @app.callback(
