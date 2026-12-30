@@ -21,6 +21,39 @@ def scenario_fixture():
     return sd
 
 
+@pytest.mark.parametrize("changes", [{}, {"delay_days": 40}, {"buffer_days": 2},
+                                     {"delay_days": 40, "bridge_days": 5, "bridge_lead_days": 3,
+                                      "buffer_days": 2, "demand_change_pct": 20}])
+def test_twin_reconciles_every_day_and_summary(changes):
+    sd = scenario_fixture()
+    sd.inv["criticality"] = "B"
+    sd.transfers = {("C1", "W1"): [(1, 12)]}
+    params = Params(scope="component", component_id="C1", warehouse_id="W1", n_sims=200, **changes)
+    result = run_scenario(params, sd, include_comparison=True)
+    assert "inventory_twin" not in run_scenario(params, sd)
+    for state, days in result["inventory_twin"]["states"].items():
+        assert len(days) == 30
+        assert days[0]["date"] == "2026-01-02" and days[-1]["date"] == "2026-01-31"
+        assert days[0]["receipts"] == 12
+        opening = 20 + (10 * params.buffer_days if state == "mitigation" else 0)
+        total, risk = 0, 0
+        for point in days:
+            assert point["opening"] == pytest.approx(opening)
+            assert point["demand"] == pytest.approx(point["fulfilled"] + point["shortage"])
+            opening += point["receipts"] - point["fulfilled"]
+            total += point["shortage"]
+            assert point["closing"] == pytest.approx(opening)
+            assert point["cumulative_shortage"] == pytest.approx(total)
+            assert 0 <= point["closing_p10"] <= point["closing_p90"]
+            assert risk <= point["stockout_by_day"] <= 1
+            risk = point["stockout_by_day"]
+        summary = result["comparison"][state]
+        assert total == pytest.approx(summary["expected_units_short_30d"], abs=0.00051)
+        assert round(risk, 3) == summary["max_p_stockout_30d"]
+    if params.bridge_days:
+        assert result["inventory_twin"]["states"]["mitigation"][2]["receipts"] == 50
+
+
 def test_brief_component_risk_escalates_with_falling_stock_and_supplier_delays():
     # Same model probability isolates the effect of observable business signals.
     states = pd.DataFrame([
@@ -160,6 +193,7 @@ def test_response_cost_through_dashboard_and_api(monkeypatch):
         data = response.json()
         econ = data["response_economics"]
         assert data["offer_comparison"]["budget_inr"] == 100
+        assert len(data["inventory_twin"]["states"]["mitigation"]) == 30
         assert data["offer_comparison"]["expected_units_short"] == data["comparison"]["disruption"]["expected_units_short_30d"]
         assert econ["shortage_value_avoided_inr"] > 0
         assert econ["modeled_margin_inr"] == pytest.approx(econ["shortage_value_avoided_inr"] - 125.25)
@@ -170,6 +204,7 @@ def test_response_cost_through_dashboard_and_api(monkeypatch):
                                                   0, 5, 2, 0, "W1", 125.25, 100)
     assert "₹125.25" in str(result) and "Modeled reduction exceeds spending" in str(result)
     assert "Quote budget ₹100.00" in str(result)
+    assert "Inventory twin · C1 at W1" in str(result)
 
 
 def test_demo_loopback_page_uses_configured_origin_without_relaxing_post_checks(monkeypatch):

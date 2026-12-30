@@ -38,12 +38,14 @@ from supplypulse.dashboard.decision_view import (
     compare_actions,
     counterfactual_details,
     drivers_figure,
+    inventory_twin,
     offer_table,
     order_evidence,
     portfolio_table,
     scenario_economics,
     scenario_receipt_coverage,
     scenario_table,
+    twin_day,
 )
 from supplypulse.dashboard.monitoring_view import fig_backtest_timeline, fig_psi_drift, monitoring_summary, seller_holdout_panel
 from supplypulse.dashboard.public_pages import (
@@ -951,7 +953,8 @@ def page_scenario(user_prof: dict):
             ], className="planner-assumptions"),
             planning.field("Quote budget (INR)", dcc.Input(id="sc-budget", type="number", min=0,
                                                           step=0.01, placeholder="Optional")),
-            html.P("Choose one component and warehouse to compare dated quotes. The budget limits quotes only."),
+            html.P("Choose one component and warehouse to see the inventory twin and compare dated quotes. "
+                   "The budget limits quotes only."),
             html.Button("Compare scenarios", id="btn-sim", n_clicks=0, className="sp-btn sp-btn-primary"),
         ], className="planner-panel"),
         dcc.Store(id="scenario-live"),
@@ -2232,6 +2235,11 @@ def load_scenario_preset(clicks, catalog):
             p.get("warehouse_id"), None)
 
 
+@app.callback(Output("twin-details", "children"), Input("twin-day", "value"), Input("twin-data", "data"))
+def inspect_twin(day, twin):
+    return twin_day(twin, day)
+
+
 @app.callback(
     Output("portfolio-result", "children"),
     Input("btn-portfolio", "n_clicks"),
@@ -2335,6 +2343,7 @@ def run_interactive_simulation(n, scope, sup, region, crit, comp, delay, out, de
                f'Seed {r["params"]["seed"]} · {monotonic() - started:.1f} seconds'),
         scenario_table(r),
         scenario_economics(r),
+        inventory_twin(r),
         offer_table(r),
         receipt_coverage,
         html.P("Baseline uses the current inbound plan. Disruption applies the stress inputs. Mitigation also applies the proposed response."),

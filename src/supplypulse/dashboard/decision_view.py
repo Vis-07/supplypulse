@@ -8,6 +8,62 @@ from supplypulse.dashboard.planning import fmt, grid, pct
 from supplypulse.formatting import inr
 from supplypulse.risk.prescriptive import METHOD, NO_COSTED_OPTION, TITLES
 
+TWIN_STATES = (("baseline", "Baseline", "#416797", "dot"),
+               ("disruption", "Disruption", "#b54822", "dash"),
+               ("mitigation", "Mitigation", "#087767", "solid"))
+
+
+def twin_day(twin, day):
+    if not twin or day is None or not 1 <= day <= 30:
+        return None
+    rows = []
+    for state, label, _, _ in TWIN_STATES:
+        point = twin["states"][state][int(day) - 1]
+        rows.append([label, *[f"{point[key]:,.2f}" for key in
+                             ("opening", "receipts", "demand", "fulfilled", "closing", "shortage", "cumulative_shortage")],
+                     f"{point['stockout_by_day']:.1%}"])
+    return html.Div([
+        html.H4(f"Day {point['day']} · {point['date']}"),
+        grid(["Plan", "Opening", "Receipts", "Demand", "Filled", "Closing", "Short today",
+              "Short to date", "Stockout risk to date"], rows),
+    ])
+
+
+def inventory_twin(result):
+    twin = result.get("inventory_twin")
+    if not twin:
+        return None
+    fig = go.Figure()
+    states = twin["states"]
+    dates = [p["date"] for p in states["baseline"]]
+    for key, fill in (("closing_p10", None), ("closing_p90", "tonexty")):
+        fig.add_scatter(x=dates, y=[p[key] for p in states["mitigation"]], mode="lines",
+                        line=dict(width=0), fill=fill, fillcolor="rgba(8,119,103,0.12)",
+                        hoverinfo="skip", showlegend=False)
+    for state, label, color, dash in TWIN_STATES:
+        fig.add_scatter(x=dates, y=[p["closing"] for p in states[state]], name=label, mode="lines",
+                        line=dict(width=2.5, color=color, dash=dash),
+                        hovertemplate=label + " · %{y:,.2f} units<extra></extra>")
+    fig.update_layout(template="plotly_white", height=300, hovermode="x unified",
+                      margin=dict(l=54, r=24, t=42, b=40), legend=dict(orientation="h", y=1.18),
+                      yaxis=dict(title="Closing units", rangemode="tozero"), xaxis=dict(nticks=7))
+    return html.Section([
+        html.H3(f"Inventory twin · {twin['component_id']} at {twin['warehouse_id']}"),
+        html.P(f"Snapshot {twin['as_of']}. Lines show mean closing stock. The shaded band covers "
+               "the 10th to 90th percentiles for mitigation."),
+        html.P(f"{twin['omitted_receipts']} incomplete receipt records excluded. Supply may be understated.",
+               role="alert") if twin["omitted_receipts"] else None,
+        dcc.Graph(id="twin-chart", figure=fig, config={"displayModeBar": False, "responsive": True}),
+        html.Label("Inspect a forecast day", htmlFor="twin-day"),
+        dcc.Slider(id="twin-day", min=1, max=30, step=1, value=1,
+                   marks={d: str(d) for d in (1, 7, 14, 21, 30)}, updatemode="mouseup"),
+        dcc.Store(id="twin-data", data=twin),
+        html.Div(twin_day(twin, 1), id="twin-details", **{"aria-live": "polite"}),
+        html.P("Daily units are averages across simulations. Extra buffer increases opening stock. "
+               "Bridging orders and transfers count as receipts. Unfilled demand is lost each day. "
+               "Risk is the share of runs with a shortage above half a unit by the selected day."),
+    ], className="planner-panel")
+
 
 def portfolio_table(result):
     selected = result["selected"]

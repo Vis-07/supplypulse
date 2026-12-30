@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import logging
 from dataclasses import dataclass, replace
+from datetime import timedelta
 from decimal import ROUND_HALF_UP, Decimal
 
 import numpy as np
@@ -229,12 +230,12 @@ def simulate_deterministic(sd: ScenarioData, cid: str, wid: str, p: Params) -> d
             first = t
     cover = np.array(curve) / max(usage, 0.01)
     return dict(curve=curve, first_stockout_day=first,
-                stockout_date=None if first is None else str((sd.asof + pd.Timedelta(days=first)).date()),
+                stockout_date=None if first is None else str(sd.asof.date() + timedelta(days=first)),
                 units_short=round(short, 1), min_cover_days=round(float(cover.min()), 1),
                 value_at_risk=round(short * float(inv.unit_cost), 0))
 
 
-def simulate_mc(sd: ScenarioData, cid: str, wid: str, p: Params, *, capture=None) -> dict:
+def simulate_mc(sd: ScenarioData, cid: str, wid: str, p: Params, *, capture=None, daily=None) -> dict:
     rng = np.random.default_rng(p.seed)
     S, H = p.n_sims, HORIZON
     inv = sd.inv.loc[(cid, wid)]
@@ -280,6 +281,17 @@ def simulate_mc(sd: ScenarioData, cid: str, wid: str, p: Params, *, capture=None
         gap = dem[:, t - 1] - sold
         short += gap
         first = np.where((gap > 0.5) & np.isinf(first), t, first)
+        if daily is not None and t <= 30:
+            closing = avail - sold
+            low, high = np.percentile(closing, [10, 90])
+            daily.append(dict(
+                day=t, date=str(sd.asof.date() + timedelta(days=t)),
+                opening=float(oh.mean()), receipts=float(arr[:, t].mean()),
+                demand=float(dem[:, t - 1].mean()), fulfilled=float(sold.mean()),
+                closing=float(closing.mean()), closing_p10=float(low), closing_p90=float(high),
+                shortage=float(gap.mean()), cumulative_shortage=float(short.mean()),
+                stockout_by_day=float(np.mean(first <= t)),
+            ))
         oh = avail - sold
         if t == 30:
             short30 = float(short.mean())
@@ -368,18 +380,23 @@ def run_scenario(p: Params, sd: ScenarioData | None = None, save: bool = False, 
         raise ValueError("Choose a single stockpoint for quote comparison")
     capture = [] if compare_offers else None
     include_comparison = include_comparison or compare_offers
+    twin = (include_comparison and p.scope == "component" and p.component_id and p.warehouse_id
+            and len(points) == 1)
+    daily = {state: [] if twin else None for state in comparison}
     for cid, wid in points:
         b, a = simulate_deterministic(sd, cid, wid, base), simulate_deterministic(sd, cid, wid, p)
-        bm = simulate_mc(sd, cid, wid, base)
-        am = simulate_mc(sd, cid, wid, p, capture=capture if p == disruption else None)
+        bm = simulate_mc(sd, cid, wid, base, daily=daily["baseline"])
+        am = simulate_mc(sd, cid, wid, p, capture=capture if p == disruption else None, daily=daily["mitigation"])
         unit = float(sd.inv.loc[(cid, wid), "unit_cost"])
         if include_comparison:
             if p == disruption:
                 stressed = am
+                daily["disruption"] = daily["mitigation"]
             elif disruption.is_baseline() and not compare_offers:
                 stressed = bm
+                daily["disruption"] = daily["baseline"]
             else:
-                stressed = simulate_mc(sd, cid, wid, disruption, capture=capture)
+                stressed = simulate_mc(sd, cid, wid, disruption, capture=capture, daily=daily["disruption"])
             for state, outcome in (("baseline", bm), ("disruption", stressed), ("mitigation", am)):
                 entry = comparison[state]
                 entry["max_p_stockout_30d"] = max(entry["max_p_stockout_30d"], outcome["p_stockout_30d"])
@@ -429,6 +446,10 @@ def run_scenario(p: Params, sd: ScenarioData | None = None, save: bool = False, 
             res["offer_comparison"] = rank_offers(capture[0], sd.offers, sd.asof.date(), unit, budget_inr,
                                                   disruption.outage_days, incomplete=coverage["omitted_records"] > 0)
         res["comparison"] = comparison
+        if twin:
+            res["inventory_twin"] = dict(component_id=p.component_id, warehouse_id=p.warehouse_id,
+                                         as_of=str(sd.asof.date()), states=daily,
+                                         omitted_receipts=coverage["omitted_records"])
         res["response_economics"] = response_economics(comparison, response_cost_inr)
         if response_cost_inr is not None:
             res["params"] = dict(res["params"], response_cost_inr=response_cost_inr)
