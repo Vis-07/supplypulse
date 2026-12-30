@@ -39,6 +39,7 @@ from supplypulse.dashboard.decision_view import (
     counterfactual_details,
     drivers_figure,
     inventory_twin,
+    network_table,
     offer_table,
     order_evidence,
     portfolio_table,
@@ -887,6 +888,7 @@ def page_scenario(user_prof: dict):
         if selected and all(item["value"] != selected for item in choices):
             choices.append({"label": selected, "value": selected})
     # Keep explicit links intact. A delay alone can only affect an outstanding receipt.
+    network_suppliers = list(opts)
     eligible = api("/v1/scenarios/suppliers").get("supplier_ids")
     if eligible is not None:
         opts = scenario_supplier_options(opts, eligible)
@@ -959,6 +961,19 @@ def page_scenario(user_prof: dict):
         ], className="planner-panel"),
         dcc.Store(id="scenario-live"),
         dcc.Loading(html.Div(id="sc-result")),
+        html.Section([
+            html.H3("Supplier network impact"),
+            html.P("Trace a supplier delay through downstream orders. This comparison uses only the supplier "
+                   "and delay below, including suppliers without direct orders."),
+            html.Div([
+                planning.field("Starting supplier", dcc.Dropdown(id="network-source", options=network_suppliers,
+                                                               value=sid, placeholder="Choose a supplier")),
+                planning.field("Delay (days)", dcc.Input(id="network-delay", type="number",
+                                                         min=0, max=90, step=1, value=14)),
+            ], className="ops-scenario-fields"),
+            html.Button("Trace impact", id="btn-network", n_clicks=0, className="sp-btn sp-btn-primary"),
+            dcc.Loading(html.Div(id="network-result")),
+        ], className="planner-panel"),
         html.Section([
             html.H3("Shared budget across warehouses"),
             html.P("Compare one delay across all components and warehouses over 30 days. "
@@ -2233,6 +2248,20 @@ def load_scenario_preset(clicks, catalog):
             p.get("component_id"), p.get("delay_days", 0), p.get("outage_days", 0), p.get("demand_change_pct", 0),
             p.get("expedite_days", 0), p.get("bridge_days", 0), p.get("bridge_lead_days", 12), p.get("buffer_days", 0),
             p.get("warehouse_id"), None)
+
+
+@app.callback(Output("network-result", "children"), Input("btn-network", "n_clicks"),
+              State("network-source", "value"), State("network-delay", "value"),
+              running=[(Output("btn-network", "disabled"), True, False)], prevent_initial_call=True)
+def trace_network(n, supplier, delay):
+    if not n:
+        return no_update
+    if not supplier:
+        return html.P("Choose a starting supplier.", role="alert")
+    if delay is None or not 0 <= delay <= 90 or delay != int(delay):
+        return html.P("Enter a whole delay from 0 to 90 days.", role="alert")
+    result = api("/v1/scenarios/network-delay", "post", json=dict(supplier_id=supplier, delay_days=delay))
+    return err(result) if failed(result) else network_table(result)
 
 
 @app.callback(Output("twin-details", "children"), Input("twin-day", "value"), Input("twin-data", "data"))

@@ -65,6 +65,35 @@ def inventory_twin(result):
     ], className="planner-panel")
 
 
+def network_table(result):
+    points = result["stockpoints"]
+    paths = [[" → ".join(p["path"]), f"{p['share']:.2%}", "Yes" if p["has_receipts"] else "No"]
+             for p in result["paths"]]
+    rows = [[p["component_id"], p["warehouse_id"], ", ".join(p["suppliers"]),
+             *[f"{p[k]:,.2f}" for k in ("baseline_units", "direct_units", "network_units")],
+             f"{p['risk_before']:.1%} → {p['risk_after']:.1%}",
+             f"₹{p['direct_extra_inr']:,.2f}", f"₹{p['downstream_extra_inr']:,.2f}"] for p in points]
+    links, missing = len(result["unknown_links"]), len(result["missing_inventory"])
+    omitted = result["receipt_coverage"]["omitted_records"]
+    direct, indirect = result["direct_extra_inr"], result["downstream_extra_inr"]
+    return html.Div([
+        html.H4(f"{result['supplier_id']} · {result['delay_days']} days of delay · {result['as_of']}"),
+        html.P(f"Partial coverage · {links} invalid links, {missing} locations without inventory, "
+               f"{omitted} incomplete receipt records excluded.", role="alert") if links or missing or omitted else None,
+        html.Strong(f"Additional shortage value over 30 days ₹{direct + indirect:,.2f} · "
+                    f"Direct ₹{direct:,.2f} · Downstream ₹{indirect:,.2f}") if points else
+        html.P("No scheduled receipts matched the reachable suppliers and current inventory."),
+        html.P("The starting supplier’s deliveries are delayed in full. For downstream suppliers, the model "
+               "delays the fraction implied by the strongest path, multiplying shares along that path. "
+               "The remaining units keep their original delivery dates."),
+        grid(["Supplier path", "Share delayed", "Scheduled receipts"], paths),
+        html.H4("Expected shortage in units") if points else None,
+        grid(["Component", "Warehouse", "Suppliers", "Baseline", "Direct delay", "Network delay",
+              "Stockout risk", "Direct increase", "Downstream increase"], rows) if points else None,
+        html.P("Estimates use component costs and 800 simulations. They exclude production downtime and lost revenue."),
+    ])
+
+
 def portfolio_table(result):
     selected = result["selected"]
     rows = [[p["component_id"], p["warehouse_id"], TITLES[p["action_type"]], p["source_id"],

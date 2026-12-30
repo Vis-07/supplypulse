@@ -235,7 +235,8 @@ def simulate_deterministic(sd: ScenarioData, cid: str, wid: str, p: Params) -> d
                 value_at_risk=round(short * float(inv.unit_cost), 0))
 
 
-def simulate_mc(sd: ScenarioData, cid: str, wid: str, p: Params, *, capture=None, daily=None) -> dict:
+def simulate_mc(sd: ScenarioData, cid: str, wid: str, p: Params, *, capture=None, daily=None,
+                downstream_shares=None) -> dict:
     rng = np.random.default_rng(p.seed)
     S, H = p.n_sims, HORIZON
     inv = sd.inv.loc[(cid, wid)]
@@ -262,6 +263,16 @@ def simulate_mc(sd: ScenarioData, cid: str, wid: str, p: Params, *, capture=None
             eta = eta + p.delay_days - p.expedite_days
             if p.outage_days:
                 eta = np.maximum(eta, p.outage_days + 1)
+        elif downstream_shares and p.delay_days and r.supplier_id in downstream_shares:
+            # Split a sampled receipt once. The unaffected part keeps its original
+            # date and the delayed part uses the same fill and timing draw.
+            share = downstream_shares[r.supplier_id]
+            original = np.ceil(np.maximum(eta, 1)).astype(int)
+            within = original <= H
+            np.add.at(arr, (np.arange(S)[within], original[within]),
+                      (f * (1 - share) * r.outstanding_qty)[within])
+            f = f * share
+            eta = eta + p.delay_days
         eta = np.ceil(np.maximum(eta, 1)).astype(int)
         if capture is not None:
             lots.append((getattr(r, "order_id", None), getattr(r, "shipment_id", None), r.outstanding_qty, eta, f))
