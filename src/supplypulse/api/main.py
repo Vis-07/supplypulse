@@ -494,6 +494,11 @@ class ScenarioRequest(BaseModel):
     user: str = "api"
 
 
+class NetworkDelayRequest(BaseModel):
+    supplier_id: str = Field(min_length=1, max_length=128)
+    delay_days: int = Field(default=14, ge=0, le=90)
+
+
 class PortfolioRequest(BaseModel):
     budget_inr: Decimal = Field(ge=0, le=10**12, decimal_places=2, allow_inf_nan=False)
     delay_days: int = Field(default=14, ge=0, le=90)
@@ -1959,6 +1964,18 @@ def simulate(req: ComparisonRequest, auth_user: UserContext = Depends(require_pe
     else:
         sd = scenario_data()
     return safe(run_scenario(Params.from_dict(d), sd, save=save, user=auth_user.user or user, **comparison))
+
+
+@v1_router.post("/scenarios/network-delay")
+def network_delay(req: NetworkDelayRequest, auth_user: UserContext = Depends(require_permission("scenarios.run"))):
+    from supplypulse.risk.network_impact import simulate_network
+
+    with ENG.connect().execution_options(isolation_level="REPEATABLE READ") as conn:
+        conn.execute(text("SET TRANSACTION READ ONLY"))
+        try:
+            return safe(simulate_network(conn, req.supplier_id, req.delay_days))
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
 
 
 @v1_router.post("/scenarios/portfolio")
